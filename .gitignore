@@ -1,0 +1,19 @@
+# Dependencies
+node_modules/
+
+# Frontend build output
+app/dist/
+app/.vite/
+
+# Rust / Tauri build artifacts
+app/src-tauri/target/
+app/src-tauri/gen/
+release/
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.log
