@@ -1,0 +1,23 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.iml
+
+# PC (Tauri v2 + React + Rust)
+pc/node_modules/
+pc/dist/
+pc/src-tauri/target/
+pc/src-tauri/gen/
+
+# Android (Gradle + Kotlin)
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/captures/
+*.apk
+*.aab
+*.jks
+*.keystore

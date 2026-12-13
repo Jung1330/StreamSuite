@@ -1,0 +1,25 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #090c12;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #232d42;
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #33415c;
+  }
+}
+
+.stream-glow {
+  box-shadow: 0 0 28px -8px rgba(0, 212, 255, 0.35),
+    0 0 18px -10px rgba(124, 92, 255, 0.3);
+}
