@@ -1,0 +1,18 @@
+# .NET / Visual Studio
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.log
+publish/
+
+# Secrets / local config
+.env
+*.secret
+*.key
+appsettings.local.json
+
+# OS
+Thumbs.db
+Desktop.ini
