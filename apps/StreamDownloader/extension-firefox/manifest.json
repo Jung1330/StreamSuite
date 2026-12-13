@@ -1,0 +1,56 @@
+{
+  "manifest_version": 2,
+  "name": "StreamDownloader Integration",
+  "short_name": "StreamDownloader",
+  "version": "1.0.11",
+  "description": "Capture browser downloads and open media streams directly into StreamDownloader with multi-connection acceleration.",
+  "permissions": [
+    "downloads",
+    "cookies",
+    "contextMenus",
+    "storage",
+    "webRequest",
+    "tabs",
+    "notifications",
+    "<all_urls>",
+    "http://127.0.0.1:45990/*",
+    "nativeMessaging"
+  ],
+  "background": {
+    "scripts": [
+      "background.js"
+    ]
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "browser_action": {
+    "default_popup": "popup.html",
+    "default_title": "StreamDownloader",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "streamdownloader@jung1330.dev",
+      "strict_min_version": "109.0"
+    }
+  }
+}

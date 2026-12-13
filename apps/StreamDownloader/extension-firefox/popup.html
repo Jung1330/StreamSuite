@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>StreamDownloader</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <div class="container">
+      <!-- Header -->
+      <header class="header">
+        <div class="brand">
+          <img src="icons/icon48.png" alt="StreamDownloader" class="logo" />
+          <div>
+            <h1>StreamDownloader</h1>
+            <div class="status-row">
+              <span id="statusDot" class="dot offline"></span>
+              <span id="statusText" class="status-text">Kontrol ediliyor...</span>
+            </div>
+          </div>
+        </div>
+        <button id="langBtn" class="lang-btn" title="TR / EN">TR</button>
+      </header>
+
+      <!-- Quick Capture Toggle -->
+      <section class="card toggle-card">
+        <div>
+          <div id="captureTitle" class="card-title">İndirme Yakalama</div>
+          <div id="captureSub" class="card-sub">
+            Tarayıcı indirmelerini StreamDownloader'a yönlendir
+          </div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="enabledToggle" />
+          <span class="slider"></span>
+        </label>
+      </section>
+
+      <!-- Tabs -->
+      <nav class="tabs">
+        <button class="tab active" data-tab="media">
+          <span id="tabMediaLabel">Medya</span>
+          <span id="mediaCount" class="badge">0</span>
+        </button>
+        <button class="tab" data-tab="exclusions">
+          <span id="tabExclusionsLabel">Hariç Tutulanlar</span>
+        </button>
+        <button class="tab" data-tab="settings">
+          <span id="tabSettingsLabel">Ayarlar</span>
+        </button>
+      </nav>
+
+      <!-- Tab: Detected Open Media -->
+      <section id="panel-media" class="panel active">
+        <div class="panel-header">
+          <span id="mediaHint" class="muted">Sayfadaki açık medya akışları</span>
+          <button id="clearMediaBtn" class="link-btn">Temizle</button>
+        </div>
+        <div id="mediaList" class="list"></div>
+      </section>
+
+      <!-- Tab: Site Exclusions -->
+      <section id="panel-exclusions" class="panel">
+        <div id="currentSiteBox" class="site-box">
+          <span id="currentSiteHost" class="host-label">—</span>
+          <button id="toggleSiteBtn" class="btn-secondary">Bu Siteyi Hariç Tut</button>
+        </div>
+        <div id="exclusionList" class="list"></div>
+      </section>
+
+      <!-- Tab: Settings -->
+      <section id="panel-settings" class="panel">
+        <div class="setting-row">
+          <label id="minSizeLabel" for="minSizeSelect">Minimum Boyut Eşiği</label>
+          <select id="minSizeSelect" class="select">
+            <option value="0">Tümü (0 B)</option>
+            <option value="1048576">1 MB</option>
+            <option value="5242880">5 MB</option>
+            <option value="10485760">10 MB</option>
+            <option value="52428800">50 MB</option>
+          </select>
+        </div>
+        <div class="api-box">
+          <span class="muted">Local API:</span>
+          <code>http://127.0.0.1:45990</code>
+        </div>
+      </section>
+    </div>
+
+    <script src="popup.js" type="module"></script>
+  </body>
+</html>

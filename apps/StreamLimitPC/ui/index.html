@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StreamLimitPC — Ağ İzolasyon &amp; Odak Yöneticisi</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Left Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 36 36" fill="none">
+            <rect width="36" height="36" rx="10" fill="url(#sl-bg)" />
+            <path d="M18 6L28 10.2V17.4C28 23.6 23.8 28.4 18 30.5C12.2 28.4 8 23.6 8 17.4V10.2L18 6Z" stroke="url(#sl-shield)" stroke-width="2.2" fill="#0d1322" />
+            <circle cx="18" cy="18" r="3.4" fill="#10e5a0" />
+            <path d="M13.5 14.5C14.8 13.1 16.3 12.4 18 12.4C19.7 12.4 21.2 13.1 22.5 14.5" stroke="#38bdf8" stroke-width="1.8" stroke-linecap="round" />
+            <defs>
+              <linearGradient id="sl-bg" x1="0" y1="0" x2="36" y2="36">
+                <stop stop-color="#1e293b" />
+                <stop offset="1" stop-color="#0f172a" />
+              </linearGradient>
+              <linearGradient id="sl-shield" x1="8" y1="6" x2="28" y2="30">
+                <stop stop-color="#38bdf8" />
+                <stop offset="1" stop-color="#6366f1" />
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+        <div class="brand-meta">
+          <div class="brand-name">StreamLimitPC</div>
+          <div class="brand-sub">WFP Ağ İzolasyonu</div>
+        </div>
+      </div>
+
+      <div id="service-pill" class="service-pill offline">
+        <span class="pill-dot"></span>
+        <div class="pill-text">
+          <strong id="service-pill-title">Servis Bağlanıyor...</strong>
+          <span id="service-pill-sub">Denetleniyor</span>
+        </div>
+      </div>
+
+      <nav class="nav" role="tablist">
+        <button class="nav-item active" data-view="dashboard">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <span>Kontrol Paneli</span>
+        </button>
+        <button class="nav-item" data-view="apps">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          <span>Çalışan Uygulamalar</span>
+          <span id="nav-apps-count" class="nav-badge">0</span>
+        </button>
+        <button class="nav-item" data-view="blocked">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>
+          <span>Engellenen Trafik</span>
+          <span id="nav-blocked-count" class="nav-badge danger hidden">0</span>
+        </button>
+        <button class="nav-item" data-view="settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span>Sistem &amp; Servis</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-stats">
+          <div class="mini-stat">
+            <span class="mini-label">İzinli</span>
+            <strong id="sidebar-allowed-count">0</strong>
+          </div>
+          <div class="mini-stat">
+            <span class="mini-label">WFP Kural</span>
+            <strong id="sidebar-filter-count">0</strong>
+          </div>
+        </div>
+        <button id="btn-emergency-unlock" class="btn-emergency hidden" title="Kısayol: Ctrl+Shift+U">
+          Acil İnterneti Aç
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <main class="main-content">
+      <!-- Offline Service Banner -->
+      <div id="service-offline-banner" class="banner warning hidden">
+        <div class="banner-body">
+          <strong>Arka Plan Motoru Çalışmıyor (Önizleme Modu)</strong>
+          <span>Uygulamalarını şimdiden seçebilirsin. İzolasyonu etkinleştirmek için yönetici yetkili arka plan servisini başlat veya Windows Servisi olarak kur.</span>
+        </div>
+        <div class="banner-actions">
+          <button id="btn-banner-start" class="btn btn-secondary btn-sm">Başlat (Tek Seferlik)</button>
+          <button id="btn-banner-install" class="btn btn-primary btn-sm">Windows Servisi Kur</button>
+        </div>
+      </div>
+
+      <!-- VPN Helper Alert -->
+      <div id="vpn-helper-banner" class="banner info hidden">
+        <div class="banner-body">
+          <strong id="vpn-banner-title">VPN / Tünel Uygulaması Tespit Edildi</strong>
+          <span id="vpn-banner-desc">Tünel bağlantısının kopmaması için VPN servisine de izin vermen önerilir.</span>
+        </div>
+        <div class="banner-actions">
+          <button id="btn-allow-vpn" class="btn btn-primary btn-sm">VPN'e İzin Ver (+)</button>
+          <button id="btn-dismiss-vpn" class="btn btn-ghost btn-sm">Gizle</button>
+        </div>
+      </div>
+
+      <!-- VIEW 1: DASHBOARD -->
+      <section id="view-dashboard" class="view active">
+        <!-- Hero Isolation Switch + Live Bandwidth -->
+        <div id="hero-card" class="hero-card">
+          <div class="hero-left">
+            <div class="hero-status-row">
+              <span id="hero-badge" class="status-badge idle">NORMAL MOD</span>
+              <span id="hero-timer" class="hero-timer hidden">00:00:00</span>
+            </div>
+            <h1 id="hero-title" class="hero-title">Tüm Uygulamalar Serbest</h1>
+            <p id="hero-subtitle" class="hero-subtitle">
+              İzolasyonu başlattığında yalnızca aşağıdaki izinli listedeki uygulamalar ağa çıkabilir; arka plandaki tüm programlar anında kesilir.
+            </p>
+            <div class="hero-controls">
+              <button id="btn-master-toggle" class="btn-master">
+                <span class="master-icon">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+                </span>
+                <span id="btn-master-label">İzolasyonu Başlat</span>
+              </button>
+              <div class="hero-metrics-inline">
+                <div class="metric-chip">
+                  <span class="metric-chip-label">İzinli Uygulama</span>
+                  <strong id="hero-allowed-count">0</strong>
+                </div>
+                <div class="metric-chip">
+                  <span class="metric-chip-label">Engellenen İstek</span>
+                  <strong id="hero-blocked-count">0</strong>
+                </div>
+                <div class="metric-chip">
+                  <span class="metric-chip-label">Kesilen TCP</span>
+                  <strong id="hero-killed-count">0</strong>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="hero-right">
+            <div class="bw-header">
+              <span class="bw-title">Canlı Ağ Trafiği</span>
+              <span id="bw-iface" class="bw-iface">-</span>
+            </div>
+            <div class="bw-numbers">
+              <div class="bw-item down">
+                <span class="bw-arrow">↓ İndirme</span>
+                <strong id="bw-down-val">0.00 Mbps</strong>
+              </div>
+              <div class="bw-item up">
+                <span class="bw-arrow">↑ Yükleme</span>
+                <strong id="bw-up-val">0.00 Mbps</strong>
+              </div>
+            </div>
+            <canvas id="bw-chart" width="320" height="84"></canvas>
+          </div>
+        </div>
+
+        <!-- Profiles Bar -->
+        <div class="section-header">
+          <div>
+            <h2>Profiller</h2>
+            <p class="muted">Yayın, oyun veya farklı senaryolar için ayrı izinli listeleri tek tıkla değiştir.</p>
+          </div>
+          <button id="btn-new-profile" class="btn btn-secondary btn-sm">+ Yeni Profil</button>
+        </div>
+        <div id="profiles-bar" class="profiles-bar"></div>
+
+        <!-- Whitelist Manager -->
+        <div class="card whitelist-card">
+          <div class="card-header">
+            <div>
+              <h2>İzinli Uygulamalar <span id="whitelist-profile-tag" class="profile-tag">Yayın Modu</span></h2>
+              <p class="muted">İzolasyon aktifken yalnızca burada açık (aktif) olan uygulamalar internete çıkabilir.</p>
+            </div>
+            <div class="card-actions">
+              <button id="btn-go-running" class="btn btn-secondary btn-sm">+ Çalışanlardan Seç</button>
+              <button id="btn-browse-exe" class="btn btn-primary btn-sm">+ .exe Dosyası Ekle</button>
+            </div>
+          </div>
+
+          <div id="whitelist-list" class="whitelist-list"></div>
+        </div>
+      </section>
+
+      <!-- VIEW 2: RUNNING APPS -->
+      <section id="view-apps" class="view">
+        <div class="page-header">
+          <div>
+            <h1>Çalışan Uygulamalar</h1>
+            <p class="muted">Şu anda PC'nde çalışan ve ağ bağlantısı kullanan uygulamaları tek tıkla izinli listeye ekle.</p>
+          </div>
+          <button id="btn-refresh-apps" class="btn btn-secondary btn-sm">Yenile</button>
+        </div>
+
+        <div class="toolbar">
+          <div class="search-box">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input id="apps-search" type="text" placeholder="Uygulama adı, .exe veya yol ara..." />
+          </div>
+          <div class="segmented" id="apps-filter">
+            <button class="seg-btn active" data-filter="network">Ağ Kullananlar</button>
+            <button class="seg-btn" data-filter="user">Kullanıcı Uygulamaları</button>
+            <button class="seg-btn" data-filter="all">Tümü (Sistem Dahil)</button>
+          </div>
+        </div>
+
+        <div class="card table-card">
+          <div id="running-apps-list" class="apps-list"></div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: BLOCKED FEED -->
+      <section id="view-blocked" class="view">
+        <div class="page-header">
+          <div>
+            <h1>Engellenen Trafik (Canlı WFP Akışı)</h1>
+            <p class="muted">İzolasyon sırasında engellenen uygulamalar anlık olarak burada görünür. Gerekirse tek tıkla izin verebilirsin.</p>
+          </div>
+          <button id="btn-clear-blocked" class="btn btn-secondary btn-sm">Akışı Temizle</button>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>En Çok Engellenen Uygulamalar</h2>
+              <p class="muted">İzinli bir uygulamanın alt süreci (örn. obs-browser-page.exe) engellendiyse hemen buradan ekleyebilirsin.</p>
+            </div>
+          </div>
+          <div id="blocked-summary-list" class="blocked-summary-grid"></div>
+        </div>
+
+        <div class="card table-card">
+          <div class="card-header">
+            <h2>Son Engellenen Bağlantı Girişimleri</h2>
+            <span id="blocked-total-label" class="muted">Toplam: 0</span>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Saat</th>
+                  <th>Uygulama</th>
+                  <th>Hedef</th>
+                  <th>Protokol</th>
+                  <th>Yön</th>
+                  <th>İşlem</th>
+                </tr>
+              </thead>
+              <tbody id="blocked-events-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 4: SYSTEM & SERVICE SETTINGS -->
+      <section id="view-settings" class="view">
+        <div class="page-header">
+          <div>
+            <h1>Sistem Koruması &amp; Arka Plan Servisi</h1>
+            <p class="muted">Kritik Windows ağ servislerini koruma kuralları ve arka plan Windows Servisi yönetimi.</p>
+          </div>
+        </div>
+
+        <div class="settings-grid">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Sistem Kritik Ağ Koruması</h2>
+                <p class="muted">İzinli uygulamaların sorunsuz çalışması için gerekli minimum çekirdek kuralları (Windows Update ve telemetri yine engellenir).</p>
+              </div>
+            </div>
+
+            <div class="toggle-list">
+              <label class="toggle-row">
+                <div>
+                  <strong>Sistem Kritik Korumasını Etkinleştir</strong>
+                  <span>DNS, DHCP ve temel ağ kontrol paketlerini otomatik korur.</span>
+                </div>
+                <input type="checkbox" id="opt-protect-system" class="switch" />
+              </label>
+
+              <label class="toggle-row indent">
+                <div>
+                  <strong>DNS Çözümlemeye İzin Ver (svchost.exe • Port 53)</strong>
+                  <span>Alan adlarının (twitch.tv, oyun sunucuları vb.) çözülmesi için önerilir.</span>
+                </div>
+                <input type="checkbox" id="opt-allow-dns" class="switch" />
+              </label>
+
+              <label class="toggle-row indent">
+                <div>
+                  <strong>DHCP IP Yenilemeye İzin Ver (UDP 67/68 &amp; 546/547)</strong>
+                  <span>Uzun yayınlarda PC'nin modemden aldığı yerel IP kirasının düşmesini engeller.</span>
+                </div>
+                <input type="checkbox" id="opt-allow-dhcp" class="switch" />
+              </label>
+
+              <label class="toggle-row indent">
+                <div>
+                  <strong>ICMP / IPv6 Komşu Keşfine İzin Ver</strong>
+                  <span>Ping, MTU keşfi ve IPv6 yönlendirme sürekliliği için küçük kontrol paketleri.</span>
+                </div>
+                <input type="checkbox" id="opt-allow-icmp" class="switch" />
+              </label>
+
+              <div class="divider"></div>
+
+              <label class="toggle-row">
+                <div>
+                  <strong>Yerel Ağ (LAN) Trafiğine İzin Ver</strong>
+                  <span>192.168.x.x / 10.x.x.x yerel ağ cihazları (çift PC NDI yayını, NAS, modem arayüzü) açık kalır.</span>
+                </div>
+                <input type="checkbox" id="opt-allow-lan" class="switch" />
+              </label>
+
+              <label class="toggle-row">
+                <div>
+                  <strong>Mevcut TCP Bağlantılarını Anında Kes</strong>
+                  <span>İzolasyon açıldığında halihazırda devam eden indirmeleri (Steam, Chrome, Update) beklemeden anında sonlandırır.</span>
+                </div>
+                <input type="checkbox" id="opt-kill-tcp" class="switch" />
+              </label>
+            </div>
+          </div>
+
+          <div class="settings-right-col">
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Arka Plan Servisi (WFP Engine)</h2>
+                  <p class="muted">Windows Servisi olarak kurulduğunda her açılışta UAC onayı istemeden anında çalışır.</p>
+                </div>
+              </div>
+
+              <div class="service-details">
+                <div class="detail-row">
+                  <span>Bağlantı Durumu</span>
+                  <strong id="set-svc-conn">-</strong>
+                </div>
+                <div class="detail-row">
+                  <span>Çalışma Modu</span>
+                  <strong id="set-svc-mode">-</strong>
+                </div>
+                <div class="detail-row">
+                  <span>Windows Servisi</span>
+                  <strong id="set-svc-installed">-</strong>
+                </div>
+                <div class="detail-row">
+                  <span>Servis PID</span>
+                  <strong id="set-svc-pid">-</strong>
+                </div>
+              </div>
+
+              <div class="service-btn-grid">
+                <button id="btn-svc-install" class="btn btn-primary">Windows Servisi Kur</button>
+                <button id="btn-svc-standalone" class="btn btn-secondary">Standalone Başlat</button>
+                <button id="btn-svc-stop" class="btn btn-secondary">Servisi Durdur</button>
+                <button id="btn-svc-uninstall" class="btn btn-danger-outline">Servisi Kaldır</button>
+              </div>
+            </div>
+
+            <div class="card failsafe-card">
+              <div class="failsafe-icon">🛡️</div>
+              <h3>Otomatik Çekirdek Güvenliği (Failsafe)</h3>
+              <p class="muted">
+                StreamLimitPC, Windows Filtering Platform üzerinde <code>FWPM_SESSION_FLAG_DYNAMIC</code> oturumu kullanır.
+                Windows Güvenlik Duvarı kurallarına dokunmaz. Uygulama veya servis çökse, kapansa ya da PC yeniden başlasa bile
+                tüm kısıtlama kuralları Windows çekirdeği tarafından anında silinir — <strong>internetsiz kalma riski yoktur.</strong>
+              </p>
+              <p class="muted" style="margin-top: 8px;">
+                Acil kapatma kısayolu: <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>U</kbd> veya Sistem Tepsisi sağ tık menüsü.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Create Profile Modal -->
+  <div id="modal-profile" class="modal-backdrop hidden">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>Yeni Profil Oluştur</h3>
+        <button id="btn-close-modal" class="icon-btn">&times;</button>
+      </div>
+      <div class="modal-body">
+        <label class="field">
+          <span>Profil Adı</span>
+          <input id="input-profile-name" type="text" placeholder="Örn: Twitch Yayın + Valorant" maxlength="40" />
+        </label>
+        <label class="field">
+          <span>Açıklama (Opsiyonel)</span>
+          <input id="input-profile-desc" type="text" placeholder="OBS, oyun ve Discord için özel profil" maxlength="100" />
+        </label>
+        <div class="field">
+          <span>Vurgu Rengi</span>
+          <div id="color-swatches" class="swatches">
+            <button class="swatch active" data-color="#6366f1" style="--c:#6366f1"></button>
+            <button class="swatch" data-color="#10b981" style="--c:#10b981"></button>
+            <button class="swatch" data-color="#38bdf8" style="--c:#38bdf8"></button>
+            <button class="swatch" data-color="#f59e0b" style="--c:#f59e0b"></button>
+            <button class="swatch" data-color="#ec4899" style="--c:#ec4899"></button>
+            <button class="swatch" data-color="#a855f7" style="--c:#a855f7"></button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-cancel-profile" class="btn btn-ghost">İptal</button>
+        <button id="btn-save-profile" class="btn btn-primary">Oluştur</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

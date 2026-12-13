@@ -1,0 +1,7 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/StreamGuard.App/StreamGuard.App.csproj" />
+    <Project Path="src/StreamGuard.Cli/StreamGuard.Cli.csproj" />
+    <Project Path="src/StreamGuard.Core/StreamGuard.Core.csproj" />
+  </Folder>
+</Solution>

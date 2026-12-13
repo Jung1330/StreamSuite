@@ -1,0 +1,40 @@
+{
+  "manifest_version": 3,
+  "name": "StreamAmp — Browser Volume Booster",
+  "short_name": "StreamAmp",
+  "version": "1.0.0",
+  "description": "Boost any browser tab audio from 100% to 600% with Bass Boost, Mono mode, and Soft Limiter.",
+  "permissions": [
+    "storage",
+    "activeTab",
+    "scripting"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "scripts": ["background.js"]
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "streamamp@jung1330.github.io",
+      "strict_min_version": "109.0"
+    }
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "StreamAmp — 600% Volume Booster",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}

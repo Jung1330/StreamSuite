@@ -1,0 +1,41 @@
+# Dependencies & Build Outputs
+node_modules/
+dist/
+build/
+target/
+.gradle/
+out/
+gen/
+pkg/
+__pycache__/
+.venv/
+venv/
+.wrangler/
+
+# Binaries & Packages
+*.exe
+*.dll
+*.msi
+*.apk
+*.aab
+*.zip
+*.7z
+*.rar
+*.pdb
+*.db
+*.sqlite
+*.sqlite3
+
+# Secrets & Local Configs
+.env
+.env.*
+.dev.vars
+local.properties
+streamsuite-state.json
+*.key
+*.pem
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.tmp

@@ -1,0 +1,46 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body,
+#wallpaper-root {
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: #080a10;
+  user-select: none;
+  pointer-events: none;
+}
+
+#wallpaper-root {
+  position: relative;
+}
+
+.media-layer,
+.freeze-canvas,
+.template-canvas,
+.html-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}
+
+.freeze-canvas {
+  opacity: 0;
+  transition: opacity 160ms ease;
+  pointer-events: none;
+}
+
+.freeze-canvas.visible {
+  opacity: 1;
+}
+
+.media-layer {
+  transition: opacity 220ms ease;
+}

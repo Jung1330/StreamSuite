@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="32" y1="32" x2="480" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0E1422"/>
+      <stop offset="100%" stop-color="#080B14"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="48" y1="48" x2="464" y2="464" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38D1FA" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#8C61FA" stop-opacity="0.35"/>
+    </linearGradient>
+    <linearGradient id="speaker" x1="120" y1="164" x2="232" y2="348" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F2FAFF"/>
+      <stop offset="100%" stop-color="#ADDEFC"/>
+    </linearGradient>
+    <linearGradient id="wave1" x1="256" y1="180" x2="320" y2="332" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#33F0FA"/>
+      <stop offset="100%" stop-color="#47C2FF"/>
+    </linearGradient>
+    <linearGradient id="wave2" x1="304" y1="136" x2="372" y2="376" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDFF"/>
+      <stop offset="100%" stop-color="#7385FF"/>
+    </linearGradient>
+    <linearGradient id="wave3" x1="352" y1="96" x2="432" y2="416" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6B8AFF"/>
+      <stop offset="100%" stop-color="#AD5CFF"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="56%" cy="48%" r="42%">
+      <stop offset="0%" stop-color="#22D3EE" stop-opacity="0.28"/>
+      <stop offset="65%" stop-color="#6366F1" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#080B14" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="28" y="28" width="456" height="456" rx="108" fill="url(#bg)"/>
+  <rect x="28" y="28" width="456" height="456" rx="108" fill="url(#glow)"/>
+  <rect x="34" y="34" width="444" height="444" rx="102" stroke="url(#rim)" stroke-width="5"/>
+  <path d="M116 218C116 208 124 200 134 200H168L228 152C236 146 248 152 248 162V350C248 360 236 366 228 360L168 312H134C124 312 116 304 116 294V218Z" fill="url(#speaker)"/>
+  <path d="M286 212C302 225 310 240 310 256C310 272 302 287 286 300" stroke="url(#wave1)" stroke-width="22" stroke-linecap="round"/>
+  <path d="M324 176C352 198 366 226 366 256C366 286 352 314 324 336" stroke="url(#wave2)" stroke-width="23" stroke-linecap="round"/>
+  <path d="M362 140C402 172 422 212 422 256C422 300 402 340 362 372" stroke="url(#wave3)" stroke-width="24" stroke-linecap="round"/>
+  <path d="M384 102V150M360 126H408" stroke="#61F5FF" stroke-width="18" stroke-linecap="round"/>
+</svg>

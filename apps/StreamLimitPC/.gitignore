@@ -1,0 +1,19 @@
+# Rust / Cargo build outputs
+/target/
+
+# Local release binaries (attach to GitHub Releases instead)
+/dist/
+
+# Tauri auto-generated schemas
+/src-tauri/gen/
+
+# Logs & temporary files
+*.log
+*.tmp
+streamlimit-config.json
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
