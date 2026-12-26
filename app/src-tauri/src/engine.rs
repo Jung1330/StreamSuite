@@ -47,6 +47,7 @@ pub struct DownloadManager {
     pub ws_tx: broadcast::Sender<String>,
     pending_refresh_id: RwLock<Option<String>>,
     pending_prompts: RwLock<Vec<DownloadPromptPayload>>,
+    prompt_sessions: RwLock<HashMap<String, DownloadPromptPayload>>,
     frontend_ready: AtomicBool,
 }
 
@@ -86,6 +87,7 @@ impl DownloadManager {
             ws_tx,
             pending_refresh_id: RwLock::new(None),
             pending_prompts: RwLock::new(Vec::new()),
+            prompt_sessions: RwLock::new(HashMap::new()),
             frontend_ready: AtomicBool::new(false),
         })
     }
@@ -100,12 +102,85 @@ impl DownloadManager {
         std::mem::take(&mut *guard)
     }
 
-    async fn dispatch_prompt(&self, payload: &DownloadPromptPayload) {
-        if self.frontend_ready.load(Ordering::SeqCst) {
-            self.emit_event("download-prompt", payload).await;
+    pub async fn take_prompt_session(&self, key: &str) -> Option<DownloadPromptPayload> {
+        let mut guard = self.prompt_sessions.write().await;
+        guard.remove(key)
+    }
+
+    pub async fn open_download_dialog_window(
+        &self,
+        prompt_key: Option<String>,
+        download_id: Option<String>,
+        title: &str,
+    ) -> Result<(), String> {
+        let handle = {
+            let guard = self.app_handle.read().await;
+            guard.clone()
+        };
+        let Some(handle) = handle else {
+            return Err("App handle not initialized".to_string());
+        };
+
+        let label = format!("dl-{}", &Uuid::new_v4().to_string()[..8]);
+        let url_str = if let Some(key) = prompt_key {
+            format!("index.html?dialog=prompt&key={}", key)
+        } else if let Some(id) = download_id {
+            format!("index.html?dialog=progress&id={}", id)
         } else {
-            let mut guard = self.pending_prompts.write().await;
-            guard.push(payload.clone());
+            return Err("Missing dialog target".to_string());
+        };
+
+        let height = if url_str.contains("dialog=prompt") {
+            470.0
+        } else {
+            510.0
+        };
+
+        let win = tauri::WebviewWindowBuilder::new(
+            &handle,
+            label,
+            tauri::WebviewUrl::App(url_str.into()),
+        )
+        .title(title)
+        .inner_size(540.0, height)
+        .min_inner_size(460.0, 320.0)
+        .center()
+        .resizable(true)
+        .focused(true)
+        .build()
+        .map_err(|e| e.to_string())?;
+
+        let _ = win.set_always_on_top(true);
+        let _ = win.set_focus();
+        let win_clone = win.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            let _ = win_clone.set_always_on_top(false);
+        });
+
+        Ok(())
+    }
+
+    async fn dispatch_prompt(&self, payload: &DownloadPromptPayload) {
+        let key = Uuid::new_v4().to_string();
+        {
+            let mut guard = self.prompt_sessions.write().await;
+            guard.insert(key.clone(), payload.clone());
+        }
+        let title = format!("{} — StreamDownloader", payload.filename);
+        if self
+            .open_download_dialog_window(Some(key.clone()), None, &title)
+            .await
+            .is_err()
+        {
+            // Fallback to main window modal if standalone window creation fails
+            self.bring_to_front().await;
+            if self.frontend_ready.load(Ordering::SeqCst) {
+                self.emit_event("download-prompt", payload).await;
+            } else {
+                let mut guard = self.pending_prompts.write().await;
+                guard.push(payload.clone());
+            }
         }
     }
 
@@ -365,14 +440,12 @@ impl DownloadManager {
                 format_id: req.format_id,
                 is_audio_only: is_audio,
             };
-            self.bring_to_front().await;
             self.dispatch_prompt(&payload).await;
             return Ok(payload);
         }
 
         // If this is a YouTube / supported video page without pre-selected format, fetch all real quality options
         if ytdlp::is_video_page_url(&url_trimmed) {
-            self.bring_to_front().await;
             if let Ok(info) = ytdlp::fetch_media_info(&url_trimmed).await {
                 let first_size = info.formats.first().map(|f| f.filesize).unwrap_or(0);
                 let clean_title = sanitize_filename(&info.title);
@@ -475,7 +548,6 @@ impl DownloadManager {
             is_audio_only: req.is_audio_only.unwrap_or(false),
         };
 
-        self.bring_to_front().await;
         self.dispatch_prompt(&payload).await;
         Ok(payload)
     }

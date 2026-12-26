@@ -163,14 +163,16 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(move |window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                let mgr = Arc::clone(&manager_for_close);
-                let minimize_to_tray = tauri::async_runtime::block_on(async {
-                    mgr.get_settings().await.minimize_to_tray
-                });
-                if minimize_to_tray {
-                    api.prevent_close();
-                    let _ = window.hide();
+            if window.label() == "main" {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    let mgr = Arc::clone(&manager_for_close);
+                    let minimize_to_tray = tauri::async_runtime::block_on(async {
+                        mgr.get_settings().await.minimize_to_tray
+                    });
+                    if minimize_to_tray {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    }
                 }
             }
         })
@@ -194,6 +196,8 @@ pub fn run() {
             commands::compute_file_hash,
             commands::cancel_shutdown,
             commands::take_pending_prompts,
+            commands::take_prompt_session,
+            commands::open_download_window,
             commands::start_link_refresh,
             commands::cancel_link_refresh,
         ])

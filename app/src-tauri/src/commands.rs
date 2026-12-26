@@ -188,6 +188,31 @@ pub async fn take_pending_prompts(
 }
 
 #[tauri::command]
+pub async fn take_prompt_session(
+    state: State<'_, AppState>,
+    key: String,
+) -> Result<Option<DownloadPromptPayload>, String> {
+    Ok(state.manager.take_prompt_session(&key).await)
+}
+
+#[tauri::command]
+pub async fn open_download_window(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<(), String> {
+    let items = state.manager.get_downloads().await;
+    let title = items
+        .into_iter()
+        .find(|d| d.id == id)
+        .map(|d| format!("{} — StreamDownloader", d.filename))
+        .unwrap_or_else(|| "StreamDownloader".to_string());
+    state
+        .manager
+        .open_download_dialog_window(None, Some(id), &title)
+        .await
+}
+
+#[tauri::command]
 pub async fn start_link_refresh(state: State<'_, AppState>, id: String) -> Result<String, String> {
     state.manager.start_link_refresh(&id).await
 }

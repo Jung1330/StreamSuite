@@ -215,6 +215,13 @@ export const DownloadCard: React.FC<DownloadCardProps> = ({
               </>
             )}
             <button
+              onClick={() => api.openDownloadWindow(item.id)}
+              title={lang === "en" ? "Open compact window" : "Kompakt pencerede aç"}
+              className="p-1.5 rounded-md bg-[#121212] hover:bg-[#222222] border border-[#242424] text-neutral-300 hover:text-white transition cursor-pointer"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+            </button>
+            <button
               onClick={() => onOpenFolder(item.save_path)}
               title={t("openFolder")}
               className="p-1.5 rounded-md bg-[#121212] hover:bg-[#222222] border border-[#242424] text-neutral-300 hover:text-white transition cursor-pointer"

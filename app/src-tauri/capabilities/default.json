@@ -1,9 +1,13 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default capability for StreamDownloader main window",
-  "windows": ["main"],
+  "description": "Default capability for StreamDownloader main and compact dialog windows",
+  "windows": ["main", "dl-*"],
   "permissions": [
-    "core:default"
+    "core:default",
+    "core:window:allow-close",
+    "core:window:allow-set-title",
+    "core:window:allow-set-size",
+    "core:window:allow-center"
   ]
 }

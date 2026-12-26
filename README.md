@@ -27,7 +27,7 @@ Windows 10/11 için çoklu bağlantılı (parçalı), açık kaynaklı, modern i
 
 ### 1. Masaüstü Uygulaması (Windows 10/11)
 [Releases](https://github.com/Jung1330/StreamSuite/releases) sayfasından birini indirin:
-- **Kurulum Sihirbazı:** `StreamDownloader_1.0.0_x64-setup.exe` veya `.msi`
+- **Kurulum Sihirbazı:** `StreamDownloader_1.0.1_x64-setup.exe` veya `.msi`
 - **Taşınabilir (Portable):** `StreamDownloader.exe` (kurulum gerektirmez)
 
 > `yt-dlp.exe` ve `ffmpeg.exe` ilk video indirmesinde otomatik olarak `%APPDATA%\StreamDownloader\bin\` içine indirilir — manuel kurulum gerekmez.

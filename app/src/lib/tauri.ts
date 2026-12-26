@@ -44,6 +44,10 @@ export const api = {
   cancelShutdown: () => invoke<void>("cancel_shutdown"),
   takePendingPrompts: () =>
     invoke<DownloadPromptPayload[]>("take_pending_prompts"),
+  takePromptSession: (key: string) =>
+    invoke<DownloadPromptPayload | null>("take_prompt_session", { key }),
+  openDownloadWindow: (id: string) =>
+    invoke<void>("open_download_window", { id }),
   startLinkRefresh: (id: string) => invoke<string>("start_link_refresh", { id }),
   cancelLinkRefresh: () => invoke<void>("cancel_link_refresh"),
 
