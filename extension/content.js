@@ -8,69 +8,77 @@
   let dismissed = false;
   let dropdownOpen = false;
   let toastText = "";
+  let toastIsError = false;
+  let toastTimer = null;
+  let liveSizes = {};
+  let sizesFetchedUrl = "";
   let lang = "tr";
   let enabled = true;
+  let showVideoBar = true;
+  let excluded = false;
   let hostEl = null;
   let shadow = null;
   let lastUrl = location.href;
 
-  const INSTANT_VIDEO_QUALITIES = [
-    {
-      label: "2160p (4K) MP4",
-      tag: "4K",
-      ext: "mp4",
-      format_id:
-        "bestvideo[height<=2160][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=2160]+bestaudio/best[height<=2160]",
-      is_audio_only: false,
-    },
-    {
-      label: "1440p (2K) MP4",
-      tag: "2K",
-      ext: "mp4",
-      format_id:
-        "bestvideo[height<=1440][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1440]+bestaudio/best[height<=1440]",
-      is_audio_only: false,
-    },
-    {
-      label: "1080p Full HD MP4",
-      tag: "FHD",
-      ext: "mp4",
-      format_id:
-        "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio/best[height<=1080]",
-      is_audio_only: false,
-    },
-    {
-      label: "720p HD MP4",
-      tag: "HD",
-      ext: "mp4",
-      format_id:
-        "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio/best[height<=720]",
-      is_audio_only: false,
-    },
-    {
-      label: "480p MP4",
-      tag: "SD",
-      ext: "mp4",
-      format_id:
-        "bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=480]+bestaudio/best[height<=480]",
-      is_audio_only: false,
-    },
-    {
-      label: "360p MP4",
-      tag: "SD",
-      ext: "mp4",
-      format_id:
-        "bestvideo[height<=360][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=360]+bestaudio/best[height<=360]",
-      is_audio_only: false,
-    },
-    {
-      label: "Sadece Ses (MP3)",
-      tag: "MP3",
-      ext: "mp3",
-      format_id: "bestaudio/best",
-      is_audio_only: true,
-    },
-  ];
+  function getInstantQualities() {
+    return [
+      {
+        label: "2160p (4K) MP4",
+        tag: "4K",
+        ext: "mp4",
+        format_id:
+          "bestvideo[height<=2160][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=2160]+bestaudio/best[height<=2160]",
+        is_audio_only: false,
+      },
+      {
+        label: "1440p (2K) MP4",
+        tag: "2K",
+        ext: "mp4",
+        format_id:
+          "bestvideo[height<=1440][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1440]+bestaudio/best[height<=1440]",
+        is_audio_only: false,
+      },
+      {
+        label: "1080p Full HD MP4",
+        tag: "FHD",
+        ext: "mp4",
+        format_id:
+          "bestvideo[height<=1080][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=1080]+bestaudio/best[height<=1080]",
+        is_audio_only: false,
+      },
+      {
+        label: "720p HD MP4",
+        tag: "HD",
+        ext: "mp4",
+        format_id:
+          "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=720]+bestaudio/best[height<=720]",
+        is_audio_only: false,
+      },
+      {
+        label: "480p MP4",
+        tag: "SD",
+        ext: "mp4",
+        format_id:
+          "bestvideo[height<=480][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=480]+bestaudio/best[height<=480]",
+        is_audio_only: false,
+      },
+      {
+        label: "360p MP4",
+        tag: "SD",
+        ext: "mp4",
+        format_id:
+          "bestvideo[height<=360][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<=360]+bestaudio/best[height<=360]",
+        is_audio_only: false,
+      },
+      {
+        label: lang === "en" ? "Audio Only (MP3)" : "Sadece Ses (MP3)",
+        tag: "MP3",
+        ext: "mp3",
+        format_id: "bestaudio/best",
+        is_audio_only: true,
+      },
+    ];
+  }
 
   function isVideoPageUrl() {
     const h = location.hostname.toLowerCase();
@@ -82,17 +90,28 @@
       (h.includes("twitch.tv") && p.startsWith("/videos/")) ||
       ((h.includes("twitter.com") || h.includes("x.com")) && p.includes("/status/")) ||
       (h.includes("tiktok.com") && p.includes("/video/")) ||
-      (h.includes("instagram.com") && p.startsWith("/reel/"))
+      (h.includes("instagram.com") && (p.startsWith("/reel/") || p.startsWith("/p/"))) ||
+      (h.includes("dailymotion.com") && p.startsWith("/video/"))
     );
   }
 
   function cleanPageTitle() {
-    return (document.title || "video")
-      .replace(/^\(\d+\)\s*/, "")
-      .replace(/\s*-\s*YouTube\s*$/i, "")
-      .replace(/[<>:"/\\|?*]+/g, "_")
-      .trim()
-      .slice(0, 90) || "video";
+    return (
+      (document.title || "video")
+        .replace(/^\(\d+\)\s*/, "")
+        .replace(/\s*-\s*YouTube\s*$/i, "")
+        .replace(/[<>:"/\\|?*]+/g, "_")
+        .trim()
+        .slice(0, 90) || "video"
+    );
+  }
+
+  function escapeHtml(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
   }
 
   function formatSize(bytes) {
@@ -159,7 +178,7 @@
     hostEl = document.createElement("div");
     hostEl.id = "streamdownloader-video-bar";
     hostEl.style.cssText =
-      "position:fixed;top:16px;right:16px;z-index:2147483647;pointer-events:none;font-family:Inter,'Segoe UI',system-ui,sans-serif;";
+      "position:fixed;top:16px;right:16px;z-index:2147483647;pointer-events:none;font-family:'Segoe UI Variable','Segoe UI',system-ui,-apple-system,sans-serif;";
     shadow = hostEl.attachShadow({ mode: "open" });
     document.documentElement.appendChild(hostEl);
   }
@@ -169,26 +188,30 @@
     const vid = findMainVideo();
     if (vid) {
       const rect = vid.getBoundingClientRect();
-      const top = Math.max(10, Math.min(window.innerHeight - 60, rect.top + 10));
-      const right = Math.max(10, window.innerWidth - rect.right + 10);
+      const top = Math.max(12, Math.min(window.innerHeight - 64, rect.top + 12));
+      const right = Math.max(12, window.innerWidth - rect.right + 12);
       hostEl.style.top = `${top}px`;
       hostEl.style.right = `${right}px`;
     } else {
-      hostEl.style.top = "16px";
-      hostEl.style.right = "16px";
+      hostEl.style.top = "72px";
+      hostEl.style.right = "20px";
     }
   }
 
-  function showToast(msg) {
+  function showToast(msg, isError = false) {
     toastText = msg;
+    toastIsError = isError;
     render();
-    setTimeout(() => {
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
       toastText = "";
+      toastIsError = false;
       render();
-    }, 2600);
+    }, 2800);
   }
 
   function sendDownload(item) {
+    showToast(lang === "en" ? "Sending..." : "Gönderiliyor...");
     try {
       const res = ext.runtime.sendMessage({
         type: "SEND_MEDIA",
@@ -197,7 +220,18 @@
         referrer: item.referrer || location.href,
         prompt: true,
       });
-      if (res && res.catch) res.catch(() => {});
+      if (res && typeof res.then === "function") {
+        res
+          .then((reply) => {
+            if (reply && !reply.ok) {
+              showToast(
+                lang === "en" ? "App offline" : "Uygulama kapalı",
+                true
+              );
+            }
+          })
+          .catch(() => {});
+      }
     } catch {}
   }
 
@@ -205,9 +239,7 @@
     dropdownOpen = false;
     const filename = `${cleanPageTitle()} [${q.tag}].${q.ext}`;
     showToast(
-      lang === "en"
-        ? `Sending: ${q.label}`
-        : `Gönderiliyor: ${q.label}`
+      lang === "en" ? `Sending: ${q.label}` : `Gönderiliyor: ${q.label}`
     );
     try {
       const res = ext.runtime.sendMessage({
@@ -219,13 +251,32 @@
         is_audio_only: q.is_audio_only,
         prompt: true,
       });
-      if (res && res.catch) res.catch(() => {});
+      if (res && typeof res.then === "function") {
+        res
+          .then((reply) => {
+            if (reply && !reply.ok) {
+              showToast(
+                lang === "en" ? "App offline" : "Uygulama kapalı",
+                true
+              );
+            }
+          })
+          .catch(() => {});
+      }
     } catch {}
   }
 
   function render() {
     const onVideoPage = isVideoPageUrl();
-    if (!enabled || dismissed || (!onVideoPage && mediaItems.length === 0)) {
+    const isFullscreen = !!document.fullscreenElement;
+    if (
+      !enabled ||
+      !showVideoBar ||
+      excluded ||
+      dismissed ||
+      isFullscreen ||
+      (!onVideoPage && mediaItems.length === 0)
+    ) {
       if (hostEl) hostEl.remove();
       hostEl = null;
       shadow = null;
@@ -235,94 +286,128 @@
     ensureHost();
     positionNearVideo();
 
+    const qualities = getInstantQualities();
     const first = mediaItems[0];
     const mainLabel =
       toastText ||
-      (lang === "en" ? "Download this video" : "Bu videoyu indir");
+      (lang === "en" ? "Download video" : "Videoyu indir");
     const metaText = toastText
-      ? "✓"
+      ? toastIsError
+        ? "!"
+        : "OK"
       : onVideoPage
-      ? "1080p / 720p / MP3 ▾"
+      ? "4K / 1080p / MP3"
       : first
-      ? [first.type, formatSize(first.size)].filter(Boolean).join(" • ")
+      ? [first.type, formatSize(first.size)].filter(Boolean).join(" · ")
       : "";
+
+    const origamiSvg = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="square" stroke-linejoin="miter"><path d="M18 5H7l-2 4h11l3 5-3 5H6"/></svg>`;
+    const chevronSvg = `<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="${dropdownOpen ? "M18 15l-6-6-6 6" : "M6 9l6 6 6-6"}"/></svg>`;
 
     shadow.innerHTML = `
       <style>
         .wrap { pointer-events: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
         .pill {
           display: inline-flex; align-items: center; gap: 8px;
-          background: rgba(13, 16, 23, 0.94);
-          color: #f8fafc;
-          border: 1px solid ${toastText ? "rgba(52, 211, 153, 0.7)" : "rgba(56, 189, 248, 0.55)"};
-          border-radius: 10px;
-          padding: 7px 11px;
-          box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55), 0 0 18px rgba(14, 165, 233, 0.28);
-          backdrop-filter: blur(10px);
+          background: rgba(8, 8, 8, 0.94);
+          backdrop-filter: blur(8px);
+          color: #ffffff;
+          border: 1px solid ${toastIsError ? "#ef4444" : toastText ? "#ffffff" : "#2a2a2a"};
+          border-radius: 6px;
+          padding: 6px 10px;
+          box-shadow: 0 10px 28px rgba(0, 0, 0, 0.7);
           font-size: 12px;
           font-weight: 600;
+          letter-spacing: -0.01em;
           cursor: pointer;
-          transition: transform 0.15s ease, border-color 0.15s ease;
+          user-select: none;
+          transition: border-color 0.15s ease, transform 0.12s ease;
         }
-        .pill:hover { border-color: #38bdf8; transform: translateY(-1px); }
+        .pill:hover { border-color: #ffffff; }
         .icon {
-          width: 20px; height: 20px; border-radius: 6px;
-          background: linear-gradient(135deg, #0ea5e9, #2563eb);
+          width: 18px; height: 18px; border-radius: 4px;
+          background: #ffffff;
           display: inline-flex; align-items: center; justify-content: center;
-          color: #fff; font-size: 12px; flex-shrink: 0;
+          color: #000000; flex-shrink: 0;
         }
-        .meta { font-size: 10px; color: #38bdf8; font-weight: 600; background: rgba(56,189,248,0.16); padding: 2px 6px; border-radius: 5px; }
+        .meta {
+          font-size: 10px; color: #d4d4d4; font-weight: 600;
+          background: #141414; border: 1px solid #262626;
+          padding: 2px 6px; border-radius: 4px;
+          font-family: ui-monospace, Consolas, monospace;
+        }
+        .chev { color: #a3a3a3; display: inline-flex; align-items: center; }
         .close {
-          background: transparent; border: none; color: #94a3b8;
-          font-size: 14px; line-height: 1; padding: 0 2px; cursor: pointer;
+          background: transparent; border: none; color: #737373;
+          font-size: 15px; line-height: 1; padding: 0 2px; cursor: pointer;
+          margin-left: 2px;
         }
-        .close:hover { color: #f8fafc; }
+        .close:hover { color: #ffffff; }
         .menu {
-          width: 245px; max-height: 290px; overflow-y: auto;
-          background: rgba(13, 16, 23, 0.97);
-          border: 1px solid rgba(56, 189, 248, 0.35);
-          border-radius: 11px;
-          padding: 6px;
-          box-shadow: 0 14px 36px rgba(0,0,0,0.65);
-          display: flex; flex-direction: column; gap: 4px;
+          width: 268px; max-height: 300px; overflow-y: auto;
+          background: #080808;
+          border: 1px solid #2a2a2a;
+          border-radius: 7px;
+          padding: 5px;
+          box-shadow: 0 16px 40px rgba(0,0,0,0.82);
+          display: flex; flex-direction: column; gap: 3px;
+        }
+        .menu-head {
+          padding: 4px 8px 6px;
+          font-size: 10px;
+          text-transform: uppercase;
+          letter-spacing: 0.08em;
+          color: #737373;
+          border-bottom: 1px solid #1a1a1a;
+          margin-bottom: 2px;
+          font-family: ui-monospace, Consolas, monospace;
         }
         .row {
           display: flex; align-items: center; justify-content: space-between; gap: 8px;
-          padding: 8px 10px; border-radius: 8px; cursor: pointer;
-          background: rgba(255,255,255,0.03);
+          padding: 7px 9px; border-radius: 5px; cursor: pointer;
+          background: #0e0e0e;
           border: 1px solid transparent;
-          color: #f1f5f9; font-size: 12px; font-weight: 500; text-align: left;
+          color: #e5e5e5; font-size: 12px; font-weight: 500; text-align: left;
+          transition: background 0.1s ease, color 0.1s ease;
         }
-        .row:hover { background: rgba(56,189,248,0.18); border-color: rgba(56,189,248,0.4); color: #fff; }
+        .row:hover { background: #ffffff; color: #000000; }
+        .row:hover .meta { background: #000000; color: #ffffff; border-color: #000000; }
         .fname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
       </style>
       <div class="wrap">
         <div class="pill" id="sdMainBtn">
-          <span class="icon">⬇</span>
-          <span>${mainLabel}</span>
-          ${metaText ? `<span class="meta">${metaText}</span>` : ""}
+          <span class="icon">${origamiSvg}</span>
+          <span>${escapeHtml(mainLabel)}</span>
+          ${metaText ? `<span class="meta">${escapeHtml(metaText)}</span>` : ""}
           ${!onVideoPage && mediaItems.length > 1 ? `<span class="meta">+${mediaItems.length - 1}</span>` : ""}
+          ${onVideoPage || mediaItems.length > 1 ? `<span class="chev">${chevronSvg}</span>` : ""}
           <button class="close" id="sdCloseBtn" title="Close">×</button>
         </div>
         ${
           dropdownOpen && onVideoPage
             ? `<div class="menu" id="sdMenu">
-                ${INSTANT_VIDEO_QUALITIES.map(
-                  (q, idx) => `
+                <div class="menu-head">${lang === "en" ? "Select Quality" : "Kalite Seç"}</div>
+                ${qualities
+                  .map((q, idx) => {
+                    const resKey = q.is_audio_only ? "MP3" : q.label.split(" ")[0];
+                    const sz = liveSizes[resKey];
+                    return `
                   <button class="row" data-qidx="${idx}">
-                    <span class="fname">${q.is_audio_only ? "🎵" : "🎬"} ${q.label}</span>
-                    <span class="meta">${q.tag}</span>
-                  </button>`
-                ).join("")}
+                    <span class="fname">${escapeHtml(q.label)}</span>
+                    <span class="meta">${escapeHtml(sz ? `${sz} · ${q.tag}` : q.tag)}</span>
+                  </button>`;
+                  })
+                  .join("")}
               </div>`
             : dropdownOpen && !onVideoPage && mediaItems.length > 1
             ? `<div class="menu" id="sdMenu">
+                <div class="menu-head">${lang === "en" ? "Detected Streams" : "Algılanan Akışlar"}</div>
                 ${mediaItems
                   .map(
                     (m, idx) => `
                   <button class="row" data-idx="${idx}">
-                    <span class="fname" title="${m.filename}">${m.filename}</span>
-                    <span class="meta">${[m.type, formatSize(m.size)].filter(Boolean).join(" • ")}</span>
+                    <span class="fname" title="${escapeHtml(m.filename)}">${escapeHtml(m.filename)}</span>
+                    <span class="meta">${escapeHtml([m.type, formatSize(m.size)].filter(Boolean).join(" · "))}</span>
                   </button>`
                   )
                   .join("")}
@@ -335,13 +420,35 @@
     shadow.getElementById("sdCloseBtn").addEventListener("click", (e) => {
       e.stopPropagation();
       dismissed = true;
+      dropdownOpen = false;
       render();
     });
 
-    shadow.getElementById("sdMainBtn").addEventListener("click", () => {
+    shadow.getElementById("sdMainBtn").addEventListener("click", (e) => {
+      e.stopPropagation();
       if (onVideoPage) {
         dropdownOpen = !dropdownOpen;
         render();
+        if (dropdownOpen && sizesFetchedUrl !== location.href) {
+          sizesFetchedUrl = location.href;
+          const targetUrl = location.href;
+          ext.runtime
+            .sendMessage({ type: "GET_MEDIA_SIZES", url: targetUrl })
+            .then((res) => {
+              if (location.href !== targetUrl) return;
+              if (res?.ok && Array.isArray(res.formats)) {
+                const map = {};
+                res.formats.forEach((f) => {
+                  if (f.filesize > 0) {
+                    map[f.is_audio_only ? "MP3" : f.resolution] = formatSize(f.filesize);
+                  }
+                });
+                liveSizes = map;
+                render();
+              }
+            })
+            .catch(() => {});
+        }
         return;
       }
       if (mediaItems.length === 1) {
@@ -354,16 +461,18 @@
 
     if (dropdownOpen && onVideoPage) {
       shadow.querySelectorAll(".row[data-qidx]").forEach((btn) => {
-        btn.addEventListener("click", () => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
           const idx = Number(btn.getAttribute("data-qidx"));
-          if (INSTANT_VIDEO_QUALITIES[idx]) {
-            sendInstantQuality(INSTANT_VIDEO_QUALITIES[idx]);
+          if (qualities[idx]) {
+            sendInstantQuality(qualities[idx]);
           }
         });
       });
     } else if (dropdownOpen && !onVideoPage) {
       shadow.querySelectorAll(".row[data-idx]").forEach((btn) => {
-        btn.addEventListener("click", () => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
           const idx = Number(btn.getAttribute("data-idx"));
           if (mediaItems[idx]) {
             sendDownload(mediaItems[idx]);
@@ -379,33 +488,144 @@
     try {
       const res = await ext.runtime.sendMessage({ type: "GET_TAB_MEDIA" });
       if (!res) return;
+      const changed =
+        enabled !== (res.enabled !== false) ||
+        showVideoBar !== (res.showVideoBar !== false) ||
+        excluded !== !!res.excluded ||
+        (res.lang && lang !== res.lang);
+
       enabled = res.enabled !== false;
+      showVideoBar = res.showVideoBar !== false;
+      excluded = !!res.excluded;
       if (res.lang) lang = res.lang;
+
       if (Array.isArray(res.media) && res.media.length > 0) {
         mediaItems = res.media;
+        render();
+      } else if (changed) {
         render();
       }
     } catch {}
   }
 
-  ext.runtime.onMessage.addListener((msg) => {
+  // Click-away closes dropdown; Alt+Click temporarily bypasses StreamDownloader interception
+  document.addEventListener(
+    "click",
+    (e) => {
+      if (e.altKey) {
+        try {
+          const p = ext.runtime.sendMessage({ type: "BYPASS_NEXT_DOWNLOAD" });
+          if (p && p.catch) p.catch(() => {});
+        } catch {}
+      }
+      if (dropdownOpen && hostEl && !e.composedPath().includes(hostEl)) {
+        dropdownOpen = false;
+        render();
+      }
+    },
+    true
+  );
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && dropdownOpen) {
+      dropdownOpen = false;
+      render();
+    }
+  });
+
+  document.addEventListener("fullscreenchange", () => {
+    render();
+  });
+
+  function collectPageLinks() {
+    const seen = new Set();
+    const out = [];
+    const FILE_EXT_RE =
+      /\.(zip|rar|7z|tar|gz|bz2|xz|iso|img|exe|msi|msix|mp4|mkv|webm|avi|mov|mp3|flac|wav|m4a|pdf|docx?|xlsx?|pptx?|apk|dmg|deb|rpm|bin|safetensors|gguf|onnx|png|jpe?g|webp|gif)(\?|#|$)/i;
+    const FRAGMENT_FILE_RE =
+      /#[^#]*\.(zip|rar|7z|tar|gz|iso|exe|msi|mp4|mkv|webm|mp3|pdf|bin|apk)$/i;
+    const KNOWN_HOSTER_RE =
+      /^https?:\/\/([^/]*\.)?(pixeldrain\.com\/u\/|gofile\.io\/d\/|mediafire\.com\/(file|download)\/|drive\.google\.com\/file\/d\/|dropbox\.com\/s\/|huggingface\.co\/.+\/blob\/|archive\.org\/details\/|sourceforge\.net\/projects\/.+\/files\/|github\.com\/.+\/releases\/download\/)/i;
+
+    const addUrl = (raw) => {
+      if (!raw || !/^https?:\/\//i.test(raw)) return;
+      if (seen.has(raw)) return;
+      seen.add(raw);
+      out.push({ url: raw, referer: location.href });
+    };
+
+    // If user selected text containing links, prioritize links inside the selection
+    let anchors = [];
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+      const range = sel.getRangeAt(0);
+      const frag = range.cloneContents();
+      anchors = Array.from(frag.querySelectorAll("a[href]"));
+    }
+    if (anchors.length === 0) {
+      anchors = Array.from(document.querySelectorAll("a[href]"));
+    }
+
+    anchors.forEach((a) => {
+      const href = a.href;
+      if (
+        FILE_EXT_RE.test(href) ||
+        FRAGMENT_FILE_RE.test(href) ||
+        KNOWN_HOSTER_RE.test(href) ||
+        a.hasAttribute("download")
+      ) {
+        addUrl(href);
+      }
+    });
+
+    document.querySelectorAll("video[src], audio[src], source[src]").forEach((el) => {
+      addUrl(el.src);
+    });
+    mediaItems.forEach((m) => addUrl(m.url));
+    return out.slice(0, 300);
+  }
+
+  ext.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (msg && msg.type === "COLLECT_PAGE_LINKS") {
+      const res = { links: collectPageLinks() };
+      if (typeof browser !== "undefined") return Promise.resolve(res);
+      sendResponse(res);
+      return true;
+    }
     if (msg && msg.type === "MEDIA_DETECTED") {
       mediaItems = msg.media || [];
       if (msg.lang) lang = msg.lang;
+      if (msg.showVideoBar !== undefined) showVideoBar = !!msg.showVideoBar;
+      if (msg.excluded !== undefined) excluded = !!msg.excluded;
       if (mediaItems.length > 0) {
         render();
       }
     }
   });
 
-  setInterval(() => {
+  function handleUrlChange() {
     if (location.href !== lastUrl) {
       lastUrl = location.href;
       dismissed = false;
       dropdownOpen = false;
       mediaItems = [];
+      liveSizes = {};
+      sizesFetchedUrl = "";
       render();
+      syncFromBackground();
     }
+  }
+
+  if (ext.storage && ext.storage.onChanged) {
+    ext.storage.onChanged.addListener(() => {
+      syncFromBackground();
+    });
+  }
+
+  window.addEventListener("yt-navigate-finish", handleUrlChange);
+
+  setInterval(() => {
+    handleUrlChange();
     syncFromBackground();
     scanDomVideos();
     if (isVideoPageUrl() && !dismissed && !hostEl) {

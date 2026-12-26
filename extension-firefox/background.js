@@ -2,12 +2,16 @@ const ext = typeof browser !== "undefined" ? browser : chrome;
 const actionApi = ext.action || ext.browserAction;
 const API_BASE = "http://127.0.0.1:45990";
 const NATIVE_HOST = "com.streamdownloader.host";
+
 let extensionRegistered = false;
 let launchInFlight = null;
 let lastLaunchAttemptMs = 0;
+let bypassUntilMs = 0;
 
 const DEFAULT_CONFIG = {
   enabled: true,
+  showVideoBar: true,
+  autoLaunchApp: true,
   minSizeBytes: 1024 * 1024, // 1 MB
   excludedDomains: [],
   lang: "tr",
@@ -17,7 +21,15 @@ const MONITORED_EXTENSIONS = new Set([
   "exe", "msi", "msix", "zip", "rar", "7z", "tar", "gz", "bz2", "xz", "iso",
   "mp4", "mkv", "webm", "avi", "mov", "flv", "m4v", "m3u8",
   "mp3", "flac", "wav", "aac", "ogg", "m4a",
-  "pdf", "apk", "dmg", "deb", "rpm", "bin",
+  "pdf", "apk", "dmg", "deb", "rpm", "bin", "img", "cab", "nsp", "xci",
+  "safetensors", "gguf", "onnx", "pt", "ckpt",
+]);
+
+// Small text/web exports that should not be hijacked when size is unknown & threshold > 0
+const IGNORED_UNKNOWN_SIZE_EXTS = new Set([
+  "html", "htm", "mhtml", "json", "csv", "txt", "log", "svg", "ico",
+  "xml", "css", "js", "ts", "md", "yaml", "yml", "ini", "cfg",
+  "png", "jpg", "jpeg", "gif", "webp", "bmp", "avif",
 ]);
 
 const MEDIA_EXTENSIONS = /\.(mp4|webm|mkv|m3u8)(\?|#|$)/i;
@@ -91,8 +103,9 @@ function getHostname(urlStr) {
 function isDomainMatched(hostname, list) {
   if (!hostname || !Array.isArray(list)) return false;
   return list.some((d) => {
-    const clean = d.trim().toLowerCase();
-    return clean && (hostname === clean || hostname.endsWith("." + clean));
+    const clean = String(d || "").trim().toLowerCase().replace(/^www\./, "");
+    const h = hostname.replace(/^www\./, "");
+    return clean && (h === clean || h.endsWith("." + clean));
   });
 }
 
@@ -111,12 +124,24 @@ function getExtension(urlOrFilename) {
   if (!urlOrFilename) return "";
   try {
     const clean = urlOrFilename.split("?")[0].split("#")[0];
-    const parts = clean.split(".");
+    const lastSeg = clean.split(/[/\\]/).pop() || "";
+    const parts = lastSeg.split(".");
     if (parts.length < 2) return "";
     return parts[parts.length - 1].toLowerCase();
   } catch {
     return "";
   }
+}
+
+function showNotification(message) {
+  try {
+    ext.notifications.create({
+      type: "basic",
+      iconUrl: "icons/icon128.png",
+      title: "StreamDownloader",
+      message,
+    });
+  } catch {}
 }
 
 function registerChromeExtensionId() {
@@ -151,6 +176,15 @@ async function checkAppHealth(timeoutMs = 800) {
   }
 }
 
+async function focusDesktopApp() {
+  try {
+    await fetch(`${API_BASE}/api/focus`, { method: "POST" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function launchDesktopApp() {
   if (!ext.runtime?.sendNativeMessage) return false;
   try {
@@ -174,9 +208,14 @@ async function launchDesktopApp() {
     return true;
   } catch (err) {
     // When native-host.cmd spawns StreamDownloader.exe and exits immediately,
-    // Chrome/Firefox report "Native host has exited" — that means it DID launch!
+    // Chrome/Firefox report "Native host has exited" — that means it DID launch.
     const msg = String(err?.message || err || "").toLowerCase();
-    if (msg.includes("not found") || msg.includes("forbidden") || msg.includes("not allowed")) {
+    if (
+      msg.includes("not found") ||
+      msg.includes("forbidden") ||
+      msg.includes("not allowed") ||
+      msg.includes("specified native messaging host")
+    ) {
       return false;
     }
     return true;
@@ -195,7 +234,7 @@ async function triggerProtocolLaunch() {
           const p = ext.tabs.remove(tab.id);
           if (p && p.catch) p.catch(() => {});
         } catch {}
-      }, 3500);
+      }, 3000);
     }
     return true;
   } catch {
@@ -203,18 +242,28 @@ async function triggerProtocolLaunch() {
   }
 }
 
-async function ensureAppRunning() {
+/**
+ * Ensures StreamDownloader desktop app is running.
+ * @param {object} opts
+ * @param {boolean} opts.allowProtocolFallback - Only true for explicit user clicks (never auto-intercepts).
+ */
+async function ensureAppRunning({ allowProtocolFallback = false } = {}) {
   const first = await checkAppHealth(500);
   if (first.online) return true;
 
-  // Single-flight lock: if a launch is already in progress, wait on the same promise (NEVER spawn duplicates!)
+  const cfg = await getConfig();
+  if (!cfg.autoLaunchApp && !allowProtocolFallback) {
+    return false;
+  }
+
+  // Single-flight lock: never spawn duplicates
   if (launchInFlight) {
     return launchInFlight;
   }
 
-  // Cooldown guard: never attempt a fresh OS launch more than once per 15 seconds
+  // Cooldown guard: never attempt a fresh OS launch more than once per 12 seconds
   const now = Date.now();
-  if (now - lastLaunchAttemptMs < 15000) {
+  if (now - lastLaunchAttemptMs < 12000) {
     const retry = await checkAppHealth(500);
     return retry.online;
   }
@@ -232,13 +281,14 @@ async function ensureAppRunning() {
         }
       }
 
-      // 2) Universal fallback: streamdownloader:// protocol
-      await triggerProtocolLaunch();
-
-      for (let i = 0; i < 20; i++) {
-        await new Promise((r) => setTimeout(r, 400));
-        const h = await checkAppHealth(400);
-        if (h.online) return true;
+      // 2) Protocol fallback only when explicitly requested by user action
+      if (allowProtocolFallback) {
+        await triggerProtocolLaunch();
+        for (let i = 0; i < 18; i++) {
+          await new Promise((r) => setTimeout(r, 400));
+          const h = await checkAppHealth(400);
+          if (h.online) return true;
+        }
       }
       return false;
     } finally {
@@ -249,9 +299,10 @@ async function ensureAppRunning() {
   return launchInFlight;
 }
 
-async function getCookieHeader(url) {
+async function getCookieHeader(url, storeId) {
   try {
-    const cookies = await ext.cookies.getAll({ url });
+    const query = storeId ? { url, storeId } : { url };
+    const cookies = await ext.cookies.getAll(query);
     if (!cookies || cookies.length === 0) return undefined;
     return cookies.map((c) => `${c.name}=${c.value}`).join("; ");
   } catch {
@@ -266,9 +317,10 @@ async function sendToStreamDownloader({
   prompt = true,
   format_id,
   is_audio_only,
+  storeId,
 }) {
   registerChromeExtensionId();
-  const cookies = await getCookieHeader(url);
+  const cookies = await getCookieHeader(url, storeId);
   const res = await fetch(`${API_BASE}/api/add`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -290,8 +342,69 @@ async function sendToStreamDownloader({
   return res.json();
 }
 
+async function grabPageLinksFromTab(tabId, { notify = true } = {}) {
+  const cfg = await getConfig();
+  if (tabId === undefined || tabId < 0) {
+    return { ok: false, count: 0, error: "Invalid tab" };
+  }
+  let res;
+  try {
+    res = await ext.tabs.sendMessage(tabId, { type: "COLLECT_PAGE_LINKS" });
+  } catch {
+    if (notify) {
+      showNotification(
+        cfg.lang === "en"
+          ? "Cannot read links on this page (reload the tab and try again)."
+          : "Bu sayfadaki linkler okunamadı (sekmeyi yenileyip tekrar deneyin)."
+      );
+    }
+    return { ok: false, count: 0, error: "Content script unavailable" };
+  }
+
+  const links = Array.isArray(res?.links) ? res.links : [];
+  if (links.length === 0) {
+    if (notify) {
+      showNotification(
+        cfg.lang === "en"
+          ? "No downloadable links found on this page."
+          : "Bu sayfada indirilebilir link bulunamadı."
+      );
+    }
+    return { ok: true, count: 0 };
+  }
+
+  const ready = await ensureAppRunning({ allowProtocolFallback: true });
+  if (!ready) {
+    if (notify) {
+      showNotification(
+        cfg.lang === "en"
+          ? "StreamDownloader desktop app could not be launched."
+          : "StreamDownloader masaüstü uygulaması açılamadı."
+      );
+    }
+    return { ok: false, count: links.length, error: "App offline" };
+  }
+
+  const apiRes = await fetch(`${API_BASE}/api/batch`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ links }),
+  });
+  if (!apiRes.ok) {
+    return { ok: false, count: links.length, error: `HTTP ${apiRes.status}` };
+  }
+  if (notify) {
+    showNotification(
+      cfg.lang === "en"
+        ? `Sent ${links.length} links to StreamDownloader.`
+        : `${links.length} link StreamDownloader'a gönderildi.`
+    );
+  }
+  return { ok: true, count: links.length };
+}
+
 // ---------------------------------------------------------------------------
-// Context Menu ("StreamDownloader ile İndir")
+// Context Menu ("StreamDownloader ile İndir" & Link Grabber)
 // ---------------------------------------------------------------------------
 let menuRebuilding = false;
 async function rebuildContextMenu() {
@@ -329,6 +442,19 @@ async function rebuildContextMenu() {
           void ext.runtime?.lastError;
         }
       );
+      ext.contextMenus.create(
+        {
+          id: "sd-grab-page",
+          title:
+            cfg.lang === "en"
+              ? "Grab all downloadable links on this page"
+              : "Sayfadaki tüm indirilebilir linkleri yakala",
+          contexts: ["page", "selection"],
+        },
+        () => {
+          void ext.runtime?.lastError;
+        }
+      );
     } catch {}
   } finally {
     menuRebuilding = false;
@@ -352,22 +478,25 @@ ext.storage.onChanged.addListener((changes) => {
 });
 
 ext.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (info.menuItemId === "sd-grab-page") {
+    if (tab?.id !== undefined) {
+      await grabPageLinksFromTab(tab.id, { notify: true });
+    }
+    return;
+  }
+
   if (info.menuItemId !== "sd-download") return;
   const targetUrl = info.linkUrl || info.srcUrl;
   if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) return;
 
-  const ready = await ensureAppRunning();
+  const ready = await ensureAppRunning({ allowProtocolFallback: true });
   if (!ready) {
     const cfg = await getConfig();
-    ext.notifications.create({
-      type: "basic",
-      iconUrl: "icons/icon128.png",
-      title: "StreamDownloader",
-      message:
-        cfg.lang === "en"
-          ? "StreamDownloader desktop app could not be launched."
-          : "StreamDownloader masaüstü uygulaması açılamadı.",
-    });
+    showNotification(
+      cfg.lang === "en"
+        ? "StreamDownloader desktop app could not be launched."
+        : "StreamDownloader masaüstü uygulaması açılamadı."
+    );
     return;
   }
 
@@ -376,6 +505,7 @@ ext.contextMenus.onClicked.addListener(async (info, tab) => {
       url: targetUrl,
       referrer: info.pageUrl || tab?.url,
       prompt: true,
+      storeId: tab?.cookieStoreId,
     });
   } catch (err) {
     console.error("Failed to send context menu download:", err);
@@ -387,7 +517,10 @@ ext.contextMenus.onClicked.addListener(async (info, tab) => {
 // ---------------------------------------------------------------------------
 ext.downloads.onCreated.addListener(async (downloadItem) => {
   try {
-    // Ignore historical / already-completed / interrupted downloads restored by browser startup
+    // Alt+Click temporary bypass requested by user
+    if (Date.now() < bypassUntilMs) return;
+
+    // Ignore historical / already-completed / interrupted downloads restored on startup
     if (downloadItem.state && downloadItem.state !== "in_progress") return;
     if (downloadItem.startTime) {
       const startedMs = Date.parse(downloadItem.startTime);
@@ -417,21 +550,29 @@ ext.downloads.onCreated.addListener(async (downloadItem) => {
         ? downloadItem.totalBytes
         : -1;
 
-    // Intercept if size >= threshold, OR size is unknown (-1, common on MediaFire/Workupload/Gofile), OR monitored extension
     const unknownSize = fileSize <= 0;
     const matchesSize = fileSize >= cfg.minSizeBytes;
     const matchesExt = MONITORED_EXTENSIONS.has(extName);
+
+    // Avoid hijacking tiny text/image/html exports when size is unknown and threshold > 0
+    if (unknownSize && cfg.minSizeBytes > 0 && IGNORED_UNKNOWN_SIZE_EXTS.has(extName)) {
+      return;
+    }
 
     if (!unknownSize && !matchesSize && !matchesExt) {
       return;
     }
 
-    const ready = await ensureAppRunning();
+    // Silent launch only (never pop up protocol confirmation dialog on auto-interception)
+    const ready = await ensureAppRunning({ allowProtocolFallback: false });
     if (!ready) {
       return;
     }
 
-    await ext.downloads.cancel(downloadItem.id);
+    // Cancel & erase browser download safely (never fail if Chrome already finished a tiny file)
+    try {
+      await ext.downloads.cancel(downloadItem.id);
+    } catch {}
     try {
       await ext.downloads.erase({ id: downloadItem.id });
     } catch {}
@@ -441,13 +582,17 @@ ext.downloads.onCreated.addListener(async (downloadItem) => {
       cleanName = downloadItem.filename.split(/[/\\]/).pop() || "";
     }
 
-    // Preserve the exact source webpage (e.g. MediaFire/Workupload page) as referrer for Refresh Link!
+    // Preserve the exact source webpage as referrer for Refresh Link support
     let referrer = downloadItem.referrer || "";
+    let storeId;
     if (!referrer) {
       try {
         const tabs = await ext.tabs.query({ active: true, currentWindow: true });
-        if (tabs && tabs[0]?.url && /^https?:\/\//i.test(tabs[0].url)) {
-          referrer = tabs[0].url;
+        if (tabs && tabs[0]) {
+          storeId = tabs[0].cookieStoreId;
+          if (tabs[0].url && /^https?:\/\//i.test(tabs[0].url)) {
+            referrer = tabs[0].url;
+          }
         }
       } catch {}
     }
@@ -457,6 +602,7 @@ ext.downloads.onCreated.addListener(async (downloadItem) => {
       filename: cleanName || undefined,
       referrer: referrer || undefined,
       prompt: true,
+      storeId,
     });
   } catch (err) {
     console.error("Download intercept error:", err);
@@ -474,8 +620,12 @@ function updateTabBadge(tabId) {
     const p1 = actionApi.setBadgeText({ tabId, text: count > 0 ? String(count) : "" });
     if (p1 && p1.catch) p1.catch(() => {});
     if (count > 0) {
-      const p2 = actionApi.setBadgeBackgroundColor({ tabId, color: "#0ea5e9" });
+      const p2 = actionApi.setBadgeBackgroundColor({ tabId, color: "#000000" });
       if (p2 && p2.catch) p2.catch(() => {});
+      if (actionApi.setBadgeTextColor) {
+        const p3 = actionApi.setBadgeTextColor({ tabId, color: "#ffffff" });
+        if (p3 && p3.catch) p3.catch(() => {});
+      }
     }
   } catch {}
 }
@@ -533,6 +683,7 @@ async function recordMedia(tabId, entryKey, entry) {
   // Refine filename with tab title for YouTube
   if (entry._isYouTube && tab.title) {
     const baseTitle = tab.title
+      .replace(/^\(\d+\)\s*/, "")
       .replace(/\s*-\s*YouTube\s*$/i, "")
       .replace(/[<>:"/\\|?*]+/g, "_")
       .trim()
@@ -558,12 +709,16 @@ async function recordMedia(tabId, entryKey, entry) {
   if (isNew) {
     updateTabBadge(tabId);
     const cfg = await getConfig();
-    if (cfg.enabled) {
+    const tabHost = getHostname(tab.url || "");
+    const excluded = isDomainMatched(tabHost, cfg.excludedDomains);
+    if (cfg.enabled && cfg.showVideoBar && !excluded) {
       try {
         await ext.tabs.sendMessage(tabId, {
           type: "MEDIA_DETECTED",
           media: Array.from(map.values()).reverse(),
           lang: cfg.lang,
+          showVideoBar: cfg.showVideoBar,
+          excluded,
         });
       } catch {}
     }
@@ -661,14 +816,59 @@ ext.tabs.onUpdated.addListener((tabId, changeInfo) => {
 // ---------------------------------------------------------------------------
 ext.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   const handle = async () => {
+    if (msg.type === "BYPASS_NEXT_DOWNLOAD") {
+      bypassUntilMs = Date.now() + 4000;
+      return { ok: true };
+    }
+
+    if (msg.type === "LAUNCH_OR_FOCUS_APP") {
+      const health = await checkAppHealth(500);
+      if (health.online) {
+        await focusDesktopApp();
+        return { ok: true, online: true };
+      }
+      const started = await ensureAppRunning({ allowProtocolFallback: true });
+      if (started) {
+        await focusDesktopApp();
+      }
+      return { ok: started, online: started };
+    }
+
+    if (msg.type === "GRAB_ACTIVE_TAB_LINKS") {
+      const tabs = await ext.tabs.query({ active: true, currentWindow: true });
+      const activeTab = tabs && tabs[0];
+      if (!activeTab?.id) return { ok: false, count: 0 };
+      return await grabPageLinksFromTab(activeTab.id, { notify: false });
+    }
+
+    if (msg.type === "GET_MEDIA_SIZES") {
+      try {
+        const res = await fetch(
+          `${API_BASE}/api/media-formats?url=${encodeURIComponent(msg.url)}`
+        );
+        if (!res.ok) return { ok: false };
+        return await res.json();
+      } catch {
+        return { ok: false };
+      }
+    }
+
     if (msg.type === "GET_TAB_MEDIA") {
       const tabId = sender?.tab?.id ?? -1;
+      const tabUrl = sender?.tab?.url || "";
       const cfg = await getConfig();
+      const excluded = isDomainMatched(getHostname(tabUrl), cfg.excludedDomains);
       const mediaList =
         tabId >= 0 && tabMedia.has(tabId)
           ? Array.from(tabMedia.get(tabId).values()).reverse()
           : [];
-      return { enabled: cfg.enabled, lang: cfg.lang, media: mediaList };
+      return {
+        enabled: cfg.enabled,
+        showVideoBar: cfg.showVideoBar !== false,
+        excluded,
+        lang: cfg.lang,
+        media: mediaList,
+      };
     }
 
     if (msg.type === "GET_STATUS") {
@@ -686,6 +886,8 @@ ext.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return {
         health,
         config: cfg,
+        currentUrl: activeTab?.url || "",
+        currentTitle: activeTab?.title || "",
         currentHost: activeTab?.url ? getHostname(activeTab.url) : "",
         media: mediaList,
       };
@@ -693,7 +895,7 @@ ext.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
     if (msg.type === "SEND_MEDIA") {
       try {
-        const ready = await ensureAppRunning();
+        const ready = await ensureAppRunning({ allowProtocolFallback: true });
         if (!ready) {
           return { ok: false, error: "StreamDownloader app could not be started" };
         }
@@ -704,6 +906,7 @@ ext.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           prompt: msg.prompt !== undefined ? msg.prompt : true,
           format_id: msg.format_id || undefined,
           is_audio_only: msg.is_audio_only || false,
+          storeId: sender?.tab?.cookieStoreId,
         });
         return { ok: true, data };
       } catch (err) {

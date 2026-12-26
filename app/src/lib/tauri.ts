@@ -3,9 +3,11 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AddDownloadRequest,
   AppSettings,
+  BatchLinkItem,
   DownloadItem,
   DownloadProgressEvent,
   DownloadPromptPayload,
+  PostAction,
   ProbeResult,
 } from "../types/download";
 
@@ -38,6 +40,8 @@ export const api = {
   openFile: (path: string) => invoke<void>("open_file", { path }),
   openFolder: (path: string) => invoke<void>("open_folder", { path }),
   pickDirectory: () => invoke<string | null>("pick_directory"),
+  computeFileHash: (path: string) => invoke<string>("compute_file_hash", { path }),
+  cancelShutdown: () => invoke<void>("cancel_shutdown"),
   takePendingPrompts: () =>
     invoke<DownloadPromptPayload[]>("take_pending_prompts"),
   startLinkRefresh: (id: string) => invoke<string>("start_link_refresh", { id }),
@@ -70,4 +74,8 @@ export const api = {
     listen<DownloadItem>("refresh-completed", (e) => cb(e.payload)),
   onRefreshCancelled: (cb: () => void): Promise<UnlistenFn> =>
     listen("refresh-cancelled", () => cb()),
+  onBatchLinks: (cb: (links: BatchLinkItem[]) => void): Promise<UnlistenFn> =>
+    listen<BatchLinkItem[]>("batch-links", (e) => cb(e.payload)),
+  onPostActionTriggered: (cb: (action: PostAction) => void): Promise<UnlistenFn> =>
+    listen<PostAction>("post-action-triggered", (e) => cb(e.payload)),
 };

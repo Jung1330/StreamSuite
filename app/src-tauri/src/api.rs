@@ -1,5 +1,5 @@
 use crate::engine::DownloadManager;
-use crate::models::AddDownloadRequest;
+use crate::models::{AddDownloadRequest, BatchLinkItem};
 use crate::native_host;
 use crate::ytdlp;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -12,6 +12,11 @@ use serde::Deserialize;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tower_http::cors::{Any, CorsLayer};
+
+#[derive(Debug, Deserialize)]
+struct BatchPayload {
+    links: Vec<BatchLinkItem>,
+}
 
 #[derive(Debug, Deserialize)]
 struct RegisterExtPayload {
@@ -48,6 +53,7 @@ pub async fn start_local_api(manager: Arc<DownloadManager>, port: u16) {
     let app = Router::new()
         .route("/api/health", get(health_handler))
         .route("/api/add", post(add_download_handler))
+        .route("/api/batch", post(batch_links_handler))
         .route("/api/downloads", get(list_downloads_handler))
         .route("/api/media-formats", get(media_formats_handler))
         .route("/api/register-extension", post(register_extension_handler))
@@ -84,6 +90,15 @@ async fn health_handler(State(manager): State<Arc<DownloadManager>>) -> impl Int
 async fn list_downloads_handler(State(manager): State<Arc<DownloadManager>>) -> impl IntoResponse {
     let items = manager.get_downloads().await;
     Json(items)
+}
+
+async fn batch_links_handler(
+    State(manager): State<Arc<DownloadManager>>,
+    Json(payload): Json<BatchPayload>,
+) -> impl IntoResponse {
+    let count = payload.links.len();
+    manager.dispatch_batch_links(payload.links).await;
+    (StatusCode::OK, Json(serde_json::json!({ "ok": true, "count": count })))
 }
 
 async fn focus_handler(State(manager): State<Arc<DownloadManager>>) -> impl IntoResponse {

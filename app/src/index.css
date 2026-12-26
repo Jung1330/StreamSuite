@@ -7,7 +7,7 @@
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: rgba(148, 163, 184, 0.2) transparent;
+    scrollbar-color: #262626 transparent;
   }
 
   *::-webkit-scrollbar {
@@ -20,19 +20,19 @@
   }
 
   *::-webkit-scrollbar-thumb {
-    background: rgba(148, 163, 184, 0.22);
+    background: #262626;
     border-radius: 9999px;
   }
 
   *::-webkit-scrollbar-thumb:hover {
-    background: rgba(148, 163, 184, 0.36);
+    background: #404040;
   }
 }
 
 body {
-  font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
-  background-color: #090b10;
-  color: #e2e8f0;
+  font-family: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+  background-color: #000000;
+  color: #ffffff;
   user-select: none;
 }
 

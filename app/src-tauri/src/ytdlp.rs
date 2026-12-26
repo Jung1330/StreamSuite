@@ -400,6 +400,7 @@ where
     let mut cmd = Command::new(&ytdlp);
     cmd.args([
         "--no-playlist",
+        "--continue",
         "--newline",
         "--progress-template",
         "download:SDPROG %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.speed)s %(progress.eta)s",

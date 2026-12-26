@@ -50,6 +50,8 @@ export interface DownloadItem {
   completed_at: string | null;
 }
 
+export type PostAction = "none" | "sleep" | "shutdown";
+
 export interface AppSettings {
   download_dir: string;
   default_segments: number;
@@ -60,6 +62,30 @@ export interface AppSettings {
   minimize_to_tray: boolean;
   api_port: number;
   confirm_browser_downloads: boolean;
+  start_with_windows: boolean;
+  start_minimized: boolean;
+  auto_resume_on_startup: boolean;
+  clipboard_monitor: boolean;
+  play_sound_on_complete: boolean;
+  max_retries: number;
+  proxy_url: string;
+  post_action: PostAction;
+}
+
+export interface BatchLinkItem {
+  url: string;
+  filename?: string | null;
+  referer?: string | null;
+}
+
+export interface BatchAddFailure {
+  url: string;
+  error: string;
+}
+
+export interface BatchAddResult {
+  succeeded: number;
+  failed: BatchAddFailure[];
 }
 
 export interface MediaFormatOption {

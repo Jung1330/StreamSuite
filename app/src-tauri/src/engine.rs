@@ -1,10 +1,13 @@
 use crate::categorizer::{categorize_filename, sanitize_filename};
 use crate::limiter::SpeedLimiter;
 use crate::models::{
-    AddDownloadRequest, AppSettings, Category, CustomHeaders, DownloadItem, DownloadProgressEvent,
-    DownloadPromptPayload, DownloadStatus, ProbeResult, SegmentState,
+    AddDownloadRequest, AppSettings, BatchLinkItem, Category, CustomHeaders, DownloadItem,
+    DownloadProgressEvent, DownloadPromptPayload, DownloadStatus, PostAction, ProbeResult,
+    SegmentState,
 };
+use crate::resolver;
 use crate::storage::Storage;
+use crate::system;
 use crate::ytdlp;
 use chrono::Utc;
 use futures_util::StreamExt;
@@ -39,7 +42,7 @@ pub struct DownloadManager {
     pub downloads: RwLock<Vec<DownloadItem>>,
     pub global_limiter: Arc<SpeedLimiter>,
     active_tasks: RwLock<HashMap<String, ActiveTask>>,
-    client: Client,
+    client: RwLock<Client>,
     app_handle: RwLock<Option<AppHandle>>,
     pub ws_tx: broadcast::Sender<String>,
     pending_refresh_id: RwLock<Option<String>>,
@@ -48,19 +51,29 @@ pub struct DownloadManager {
 }
 
 impl DownloadManager {
+    fn build_http_client(proxy_url: &str) -> Client {
+        let mut builder = Client::builder()
+            .connect_timeout(Duration::from_secs(20))
+            .pool_max_idle_per_host(16)
+            .redirect(reqwest::redirect::Policy::limited(10));
+
+        let trimmed = proxy_url.trim();
+        if !trimmed.is_empty() {
+            if let Ok(proxy) = reqwest::Proxy::all(trimmed) {
+                builder = builder.proxy(proxy);
+            }
+        }
+
+        builder.build().expect("Failed to build reqwest client")
+    }
+
     pub fn new() -> Arc<Self> {
         let storage = Arc::new(Storage::new());
         let settings = storage.load_settings();
         let downloads = storage.load_downloads();
         let global_limiter = Arc::new(SpeedLimiter::new(settings.global_speed_limit_bps));
         let (ws_tx, _) = broadcast::channel(128);
-
-        let client = Client::builder()
-            .connect_timeout(Duration::from_secs(20))
-            .pool_max_idle_per_host(16)
-            .redirect(reqwest::redirect::Policy::limited(10))
-            .build()
-            .expect("Failed to build reqwest client");
+        let client = Self::build_http_client(&settings.proxy_url);
 
         Arc::new(Self {
             storage,
@@ -68,13 +81,17 @@ impl DownloadManager {
             downloads: RwLock::new(downloads),
             global_limiter,
             active_tasks: RwLock::new(HashMap::new()),
-            client,
+            client: RwLock::new(client),
             app_handle: RwLock::new(None),
             ws_tx,
             pending_refresh_id: RwLock::new(None),
             pending_prompts: RwLock::new(Vec::new()),
             frontend_ready: AtomicBool::new(false),
         })
+    }
+
+    async fn http_client(&self) -> Client {
+        self.client.read().await.clone()
     }
 
     pub async fn take_pending_prompts(&self) -> Vec<DownloadPromptPayload> {
@@ -154,7 +171,8 @@ impl DownloadManager {
         let mut final_url = url.to_string();
 
         // 1) Try HEAD request
-        if let Ok(resp) = self.client.head(url).headers(headers.clone()).send().await {
+        let client = self.http_client().await;
+        if let Ok(resp) = client.head(url).headers(headers.clone()).send().await {
             if resp.status().is_success() {
                 final_url = resp.url().to_string();
                 if let Some(cl) = resp
@@ -191,8 +209,7 @@ impl DownloadManager {
         if total_size == 0 || !accept_ranges {
             let mut range_headers = headers.clone();
             range_headers.insert(RANGE, HeaderValue::from_static("bytes=0-0"));
-            if let Ok(resp) = self
-                .client
+            if let Ok(resp) = client
                 .get(url)
                 .headers(range_headers)
                 .send()
@@ -272,6 +289,18 @@ impl DownloadManager {
         }
         self.global_limiter
             .set_limit(new_settings.global_speed_limit_bps);
+
+        // Apply Windows startup registry setting and rebuild HTTP client if proxy changed
+        system::set_windows_autostart(
+            new_settings.start_with_windows,
+            new_settings.start_minimized,
+        );
+        let new_client = Self::build_http_client(&new_settings.proxy_url);
+        {
+            let mut c = self.client.write().await;
+            *c = new_client;
+        }
+
         self.storage.save_settings(&new_settings)?;
         {
             let mut guard = self.settings.write().await;
@@ -453,11 +482,49 @@ impl DownloadManager {
 
     pub async fn add_download(
         self: &Arc<Self>,
-        req: AddDownloadRequest,
+        mut req: AddDownloadRequest,
     ) -> Result<DownloadItem, String> {
-        let url_trimmed = req.url.trim().to_string();
+        let mut url_trimmed = req.url.trim().to_string();
         if !url_trimmed.starts_with("http://") && !url_trimmed.starts_with("https://") {
             return Err("Only http:// and https:// URLs are supported".to_string());
+        }
+
+        // Resolve well-known public hosters (Pixeldrain, Gofile, MediaFire, Dropbox, Google Drive, GitHub blob)
+        if req.format_id.is_none() {
+            let fuckingfast_id = resolver::fuckingfast_file_id(&url_trimmed);
+            let resolved = if fuckingfast_id.is_some() {
+                // Cloudflare + HTMX flow: needs a real browser engine (hidden WebView2).
+                let app_handle = self.app_handle.read().await.clone().ok_or_else(|| {
+                    "fuckingfast.co resolution requires the application window".to_string()
+                })?;
+                resolver::resolve_fuckingfast(&app_handle, &url_trimmed).await?
+            } else {
+                let client = self.http_client().await;
+                resolver::resolve_direct_url(&client, &url_trimmed).await
+            };
+            if resolved.url != url_trimmed {
+                // A probe of the file page produces the bare file id as a filename;
+                // prefer the real name from the CDN's Content-Disposition instead.
+                if let Some(id) = fuckingfast_id.as_deref() {
+                    if req.filename.as_deref() == Some(id) {
+                        req.filename = None;
+                    }
+                }
+                if fuckingfast_id.is_some() {
+                    // Keep the real file page, not an outer repack page, so
+                    // "Refresh Link" can re-open the right page later.
+                    req.referer = resolved.referer.clone();
+                } else if req.referer.is_none() {
+                    req.referer = resolved.referer.or_else(|| Some(url_trimmed.clone()));
+                }
+                if req.cookie.is_none() {
+                    req.cookie = resolved.cookie;
+                }
+                if req.filename.is_none() {
+                    req.filename = resolved.filename;
+                }
+                url_trimmed = resolved.url;
+            }
         }
 
         let headers = CustomHeaders {
@@ -611,6 +678,29 @@ impl DownloadManager {
             return Ok(());
         }
 
+        // Respect max_concurrent_downloads queue limit
+        let max_concurrent = self.settings.read().await.max_concurrent_downloads.max(1);
+        let active_count = self.active_tasks.read().await.len();
+        if active_count >= max_concurrent {
+            let updated = {
+                let mut list = self.downloads.write().await;
+                let mut out = None;
+                if let Some(d) = list.iter_mut().find(|d| d.id == id) {
+                    if d.status != DownloadStatus::Completed && d.status != DownloadStatus::Queued {
+                        d.status = DownloadStatus::Queued;
+                        d.error_message = None;
+                        out = Some(d.clone());
+                    }
+                }
+                let _ = self.storage.save_downloads(&list);
+                out
+            };
+            if let Some(d) = updated {
+                self.emit_event("download-updated", &d).await;
+            }
+            return Ok(());
+        }
+
         let item = {
             let mut list = self.downloads.write().await;
             let found = list
@@ -653,6 +743,67 @@ impl DownloadManager {
         });
 
         Ok(())
+    }
+
+    fn process_queue(
+        self: &Arc<Self>,
+        a_download_completed: bool,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + '_>> {
+        Box::pin(async move {
+            let max_concurrent = self.settings.read().await.max_concurrent_downloads.max(1);
+            let active_count = self.active_tasks.read().await.len();
+
+            if active_count < max_concurrent {
+                let slots = max_concurrent - active_count;
+                let queued_ids: Vec<String> = self
+                    .downloads
+                    .read()
+                    .await
+                    .iter()
+                    .rev()
+                    .filter(|d| d.status == DownloadStatus::Queued)
+                    .take(slots)
+                    .map(|d| d.id.clone())
+                    .collect();
+
+                for qid in queued_ids {
+                    let mgr = Arc::clone(self);
+                    tokio::spawn(async move {
+                        let _ = mgr.start_download(&qid).await;
+                    });
+                }
+            }
+
+            // If all downloads finished and post_action is Sleep or Shutdown, execute it!
+            if a_download_completed {
+                let remaining_active = self.active_tasks.read().await.len();
+                let remaining_queued = self
+                    .downloads
+                    .read()
+                    .await
+                    .iter()
+                    .filter(|d| {
+                        d.status == DownloadStatus::Queued
+                            || d.status == DownloadStatus::Downloading
+                    })
+                    .count();
+                if remaining_active == 0 && remaining_queued == 0 {
+                    let post_action = self.settings.read().await.post_action.clone();
+                    if post_action != PostAction::None {
+                        self.emit_event("post-action-triggered", &post_action).await;
+                        system::execute_post_action(&post_action);
+                    }
+                }
+            }
+        })
+    }
+
+    pub async fn dispatch_batch_links(&self, links: Vec<BatchLinkItem>) {
+        if links.is_empty() {
+            return;
+        }
+        self.bring_to_front().await;
+        self.emit_event("batch-links", &links).await;
     }
 
     async fn run_download_task(
@@ -770,9 +921,11 @@ impl DownloadManager {
                     if let Some(d) = updated {
                         self.emit_event("download-updated", &d).await;
                     }
+                    self.process_queue(true).await;
                 }
                 Err(err) => {
                     self.finish_with_error(&id, err).await;
+                    self.process_queue(false).await;
                 }
             }
             return;
@@ -811,6 +964,13 @@ impl DownloadManager {
         }
 
         let seg_count = item.segments.len();
+        let seg_starts: Arc<Vec<u64>> = Arc::new(item.segments.iter().map(|s| s.start).collect());
+        let seg_ends: Arc<Vec<AtomicU64>> = Arc::new(
+            item.segments
+                .iter()
+                .map(|s| AtomicU64::new(s.end))
+                .collect(),
+        );
         let seg_progress: Arc<Vec<AtomicU64>> = Arc::new(
             item.segments
                 .iter()
@@ -823,6 +983,8 @@ impl DownloadManager {
                 .map(|s| AtomicU64::new(if s.completed { 1 } else { 0 }))
                 .collect(),
         );
+        let stolen_bytes = Arc::new(AtomicU64::new(0));
+        let steal_lock = Arc::new(tokio::sync::Mutex::new(()));
 
         // Spawn live progress reporter task
         let reporter_cancel = CancellationToken::new();
@@ -831,7 +993,9 @@ impl DownloadManager {
         let id_rep = id.clone();
         let segs_template = item.segments.clone();
         let prog_rep = Arc::clone(&seg_progress);
+        let ends_rep = Arc::clone(&seg_ends);
         let comp_rep = Arc::clone(&seg_completed);
+        let stolen_rep = Arc::clone(&stolen_bytes);
         let total_size = item.total_size;
 
         let reporter_handle = tokio::spawn(async move {
@@ -852,11 +1016,12 @@ impl DownloadManager {
                 let now = Instant::now();
                 let dt = now.duration_since(last_time).as_secs_f64().max(0.05);
                 let mut current_segments = segs_template.clone();
-                let mut current_total: u64 = 0;
+                let mut current_total: u64 = stolen_rep.load(Ordering::Relaxed);
 
                 for (i, seg) in current_segments.iter_mut().enumerate() {
                     let dl = prog_rep[i].load(Ordering::Relaxed);
                     seg.downloaded = dl;
+                    seg.end = ends_rep[i].load(Ordering::Relaxed);
                     seg.completed = comp_rep[i].load(Ordering::Relaxed) == 1;
                     current_total += dl;
                 }
@@ -909,38 +1074,49 @@ impl DownloadManager {
             }
         });
 
-        // Spawn segment worker tasks
+        // Spawn segment worker tasks (with Auto-Retry + Dynamic Segmentation work-stealing!)
         let headers = Self::build_headers(&item.headers);
+        let client_snapshot = self.http_client().await;
+        let max_retries = self.settings.read().await.max_retries;
         let mut handles = Vec::with_capacity(seg_count);
 
         for seg in item.segments.clone() {
             if seg.completed {
                 continue;
             }
-            let client = self.client.clone();
+            let client = client_snapshot.clone();
             let url = item.url.clone();
             let part_path = part_path.clone();
             let headers = headers.clone();
             let cancel = cancel.clone();
             let per_limiter = Arc::clone(&per_limiter);
             let global_limiter = Arc::clone(&self.global_limiter);
+            let starts = Arc::clone(&seg_starts);
+            let ends = Arc::clone(&seg_ends);
             let prog = Arc::clone(&seg_progress);
             let comp = Arc::clone(&seg_completed);
+            let stolen = Arc::clone(&stolen_bytes);
+            let s_lock = Arc::clone(&steal_lock);
             let accept_ranges = item.accept_ranges && item.total_size > 0;
 
             let handle = tokio::spawn(async move {
-                download_segment(
+                download_segment_with_stealing(
                     client,
                     url,
                     part_path,
                     headers,
                     seg,
                     accept_ranges,
+                    max_retries,
                     cancel,
                     per_limiter,
                     global_limiter,
+                    starts,
+                    ends,
                     prog,
                     comp,
+                    stolen,
+                    s_lock,
                 )
                 .await
             });
@@ -1075,6 +1251,7 @@ impl DownloadManager {
         if let Some(d) = updated {
             self.emit_event("download-updated", &d).await;
         }
+        self.process_queue(true).await;
     }
 
     async fn finish_with_error(&self, id: &str, err: String) {
@@ -1338,46 +1515,246 @@ impl DownloadManager {
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn download_segment(
+async fn download_segment_with_stealing(
     client: Client,
     url: String,
     part_path: PathBuf,
     base_headers: HeaderMap,
     seg: SegmentState,
     accept_ranges: bool,
+    max_retries: u8,
     cancel: CancellationToken,
     per_limiter: Arc<SpeedLimiter>,
     global_limiter: Arc<SpeedLimiter>,
+    starts: Arc<Vec<u64>>,
+    ends: Arc<Vec<AtomicU64>>,
     prog: Arc<Vec<AtomicU64>>,
     comp: Arc<Vec<AtomicU64>>,
+    stolen_bytes: Arc<AtomicU64>,
+    steal_lock: Arc<tokio::sync::Mutex<()>>,
 ) -> Result<(), String> {
-    let mut downloaded = seg.downloaded;
-    let target_len = seg.total_bytes();
+    // 1) Download our assigned segment (respecting dynamic end shrinks + auto-retry)
+    download_range_with_retry(
+        &client,
+        &url,
+        &part_path,
+        &base_headers,
+        seg.start,
+        Some(seg.index),
+        seg.downloaded,
+        ends[seg.index].load(Ordering::Relaxed),
+        accept_ranges,
+        max_retries,
+        &cancel,
+        &per_limiter,
+        &global_limiter,
+        &ends,
+        &prog,
+        &stolen_bytes,
+    )
+    .await?;
 
-    if accept_ranges && target_len > 0 && downloaded >= target_len {
-        comp[seg.index].store(1, Ordering::Relaxed);
+    if cancel.is_cancelled() {
+        return Ok(());
+    }
+    comp[seg.index].store(1, Ordering::Relaxed);
+
+    if !accept_ranges {
         return Ok(());
     }
 
-    let mut req_headers = base_headers;
+    // 2) Dynamic Segmentation (Work-Stealing): help split any remaining active segment >= 1 MB!
+    const MIN_STEAL_BYTES: u64 = 1_048_576; // 1 MB
+    loop {
+        if cancel.is_cancelled() {
+            return Ok(());
+        }
+
+        let stolen_range = {
+            let _guard = steal_lock.lock().await;
+            let mut best: Option<(usize, u64, u64, u64)> = None; // (idx, remaining, cur_pos, cur_end)
+            for i in 0..starts.len() {
+                if comp[i].load(Ordering::Relaxed) == 1 {
+                    continue;
+                }
+                let s = starts[i];
+                let e = ends[i].load(Ordering::Relaxed);
+                let dl = prog[i].load(Ordering::Relaxed);
+                let cur_pos = s + dl;
+                if e > cur_pos {
+                    let remaining = e - cur_pos + 1;
+                    if remaining >= MIN_STEAL_BYTES {
+                        let better = match best {
+                            None => true,
+                            Some((_, prev_rem, _, _)) => remaining > prev_rem,
+                        };
+                        if better {
+                            best = Some((i, remaining, cur_pos, e));
+                        }
+                    }
+                }
+            }
+
+            if let Some((donor_idx, remaining, cur_pos, cur_end)) = best {
+                let mid = cur_pos + (remaining / 2);
+                ends[donor_idx].store(mid, Ordering::SeqCst);
+                Some((mid + 1, cur_end))
+            } else {
+                None
+            }
+        };
+
+        let Some((steal_start, steal_end)) = stolen_range else {
+            return Ok(());
+        };
+
+        download_range_with_retry(
+            &client,
+            &url,
+            &part_path,
+            &base_headers,
+            steal_start,
+            None,
+            0,
+            steal_end,
+            true,
+            max_retries,
+            &cancel,
+            &per_limiter,
+            &global_limiter,
+            &ends,
+            &prog,
+            &stolen_bytes,
+        )
+        .await?;
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn download_range_with_retry(
+    client: &Client,
+    url: &str,
+    part_path: &PathBuf,
+    base_headers: &HeaderMap,
+    range_origin: u64,
+    seg_index: Option<usize>,
+    initial_downloaded: u64,
+    fixed_end: u64,
+    accept_ranges: bool,
+    max_retries: u8,
+    cancel: &CancellationToken,
+    per_limiter: &Arc<SpeedLimiter>,
+    global_limiter: &Arc<SpeedLimiter>,
+    ends: &Arc<Vec<AtomicU64>>,
+    prog: &Arc<Vec<AtomicU64>>,
+    stolen_bytes: &Arc<AtomicU64>,
+) -> Result<(), String> {
+    let mut downloaded = initial_downloaded;
+    let mut attempt: u8 = 0;
+
+    loop {
+        let current_end = match seg_index {
+            Some(idx) => ends[idx].load(Ordering::SeqCst),
+            None => fixed_end,
+        };
+
+        if accept_ranges && current_end >= range_origin {
+            let target_len = current_end - range_origin + 1;
+            if downloaded >= target_len {
+                return Ok(());
+            }
+        }
+
+        let res = download_range_once(
+            client,
+            url,
+            part_path,
+            base_headers,
+            range_origin,
+            seg_index,
+            &mut downloaded,
+            current_end,
+            accept_ranges,
+            cancel,
+            per_limiter,
+            global_limiter,
+            ends,
+            prog,
+            stolen_bytes,
+        )
+        .await;
+
+        match res {
+            Ok(()) => return Ok(()),
+            Err(err) => {
+                if cancel.is_cancelled() {
+                    return Ok(());
+                }
+                // Only auto-retry transient errors (network/stream/429/5xx)
+                let retryable = err.starts_with("Network error:")
+                    || err.starts_with("Stream error:")
+                    || err.contains("429")
+                    || err.contains("500")
+                    || err.contains("502")
+                    || err.contains("503")
+                    || err.contains("504");
+
+                if !retryable || attempt >= max_retries {
+                    return Err(err);
+                }
+
+                let backoff_secs = 1u64 << attempt.min(4); // 1s, 2s, 4s, 8s, 16s
+                attempt += 1;
+                tokio::select! {
+                    _ = cancel.cancelled() => return Ok(()),
+                    _ = tokio::time::sleep(Duration::from_secs(backoff_secs)) => {}
+                }
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn download_range_once(
+    client: &Client,
+    url: &str,
+    part_path: &PathBuf,
+    base_headers: &HeaderMap,
+    range_origin: u64,
+    seg_index: Option<usize>,
+    downloaded: &mut u64,
+    initial_end: u64,
+    accept_ranges: bool,
+    cancel: &CancellationToken,
+    per_limiter: &Arc<SpeedLimiter>,
+    global_limiter: &Arc<SpeedLimiter>,
+    ends: &Arc<Vec<AtomicU64>>,
+    prog: &Arc<Vec<AtomicU64>>,
+    stolen_bytes: &Arc<AtomicU64>,
+) -> Result<(), String> {
+    let mut req_headers = base_headers.clone();
     let write_offset = if accept_ranges {
-        let range_start = seg.start + downloaded;
-        let range_val = format!("bytes={}-{}", range_start, seg.end);
+        let range_start = range_origin + *downloaded;
+        if range_start > initial_end {
+            return Ok(());
+        }
+        let range_val = format!("bytes={}-{}", range_start, initial_end);
         req_headers.insert(
             RANGE,
             HeaderValue::from_str(&range_val).map_err(|e| e.to_string())?,
         );
         range_start
     } else {
-        // Non-resumable single stream: restart from 0
-        downloaded = 0;
-        prog[seg.index].store(0, Ordering::Relaxed);
+        *downloaded = 0;
+        if let Some(idx) = seg_index {
+            prog[idx].store(0, Ordering::Relaxed);
+        }
         0
     };
 
     let resp = tokio::select! {
         _ = cancel.cancelled() => return Ok(()),
-        res = client.get(&url).headers(req_headers).send() => {
+        res = client.get(url).headers(req_headers).send() => {
             res.map_err(|e| format!("Network error: {}", e))?
         }
     };
@@ -1386,9 +1763,26 @@ async fn download_segment(
         return Err(format!("HTTP error {}", resp.status()));
     }
 
+    // HTML Guard: prevent silently saving an HTML landing/error page as a binary archive/video
+    let resp_ct = resp
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok());
+    let part_name = part_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .trim_end_matches(".sdpart");
+    if resolver::is_unexpected_html(resp_ct, part_name) {
+        return Err(
+            "Sunucu dosya yerine HTML sayfası döndürdü (buton/doğrulama gerekiyor) — Linki Yenile ile tarayıcıda açın."
+                .to_string(),
+        );
+    }
+
     let mut file = tokio::fs::OpenOptions::new()
         .write(true)
-        .open(&part_path)
+        .open(part_path)
         .await
         .map_err(|e| format!("File open error: {}", e))?;
 
@@ -1412,7 +1806,29 @@ async fn download_segment(
                 if bytes.is_empty() {
                     continue;
                 }
-                let len = bytes.len();
+
+                // Check if our end bound was shrunk by a work-stealing helper
+                let write_slice: &[u8] = if accept_ranges {
+                    let dyn_end = match seg_index {
+                        Some(idx) => ends[idx].load(Ordering::SeqCst),
+                        None => initial_end,
+                    };
+                    let cur_offset = range_origin + *downloaded;
+                    if cur_offset > dyn_end {
+                        let _ = file.flush().await;
+                        return Ok(());
+                    }
+                    let max_allowed = (dyn_end - cur_offset + 1) as usize;
+                    if bytes.len() > max_allowed {
+                        &bytes[..max_allowed]
+                    } else {
+                        &bytes
+                    }
+                } else {
+                    &bytes
+                };
+
+                let len = write_slice.len();
                 per_limiter.acquire(len).await;
                 global_limiter.acquire(len).await;
 
@@ -1421,12 +1837,30 @@ async fn download_segment(
                     return Ok(());
                 }
 
-                file.write_all(&bytes)
+                file.write_all(write_slice)
                     .await
                     .map_err(|e| format!("Disk write error: {}", e))?;
 
-                downloaded += len as u64;
-                prog[seg.index].store(downloaded, Ordering::Relaxed);
+                *downloaded += len as u64;
+                if let Some(idx) = seg_index {
+                    prog[idx].store(*downloaded, Ordering::Relaxed);
+                } else {
+                    stolen_bytes.fetch_add(len as u64, Ordering::Relaxed);
+                }
+
+                // Stop cleanly if we reached our (possibly shrunk) dynamic end bound
+                if accept_ranges {
+                    let dyn_end = match seg_index {
+                        Some(idx) => ends[idx].load(Ordering::SeqCst),
+                        None => initial_end,
+                    };
+                    if range_origin + *downloaded > dyn_end {
+                        file.flush()
+                            .await
+                            .map_err(|e| format!("Disk flush error: {}", e))?;
+                        return Ok(());
+                    }
+                }
             }
             Some(Err(e)) => {
                 let _ = file.flush().await;
@@ -1436,7 +1870,6 @@ async fn download_segment(
                 file.flush()
                     .await
                     .map_err(|e| format!("Disk flush error: {}", e))?;
-                comp[seg.index].store(1, Ordering::Relaxed);
                 return Ok(());
             }
         }

@@ -3,6 +3,7 @@ use crate::models::{
     AddDownloadRequest, AppSettings, CustomHeaders, DownloadItem, DownloadPromptPayload,
     ProbeResult,
 };
+use crate::system;
 use crate::ytdlp::{self, MediaInfoResult};
 use std::path::Path;
 use std::process::Command;
@@ -163,6 +164,19 @@ pub async fn open_folder(path: String) -> Result<(), String> {
             .spawn()
             .map_err(|e| e.to_string())?;
     }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn compute_file_hash(path: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || system::compute_sha256(&path))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn cancel_shutdown() -> Result<(), String> {
+    system::cancel_shutdown();
     Ok(())
 }
 

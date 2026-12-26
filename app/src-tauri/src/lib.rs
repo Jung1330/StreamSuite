@@ -5,7 +5,9 @@ mod engine;
 mod limiter;
 mod models;
 mod native_host;
+mod resolver;
 mod storage;
+mod system;
 mod ytdlp;
 
 pub fn handle_native_host() {
@@ -39,10 +41,60 @@ pub fn run() {
             let handle = app.handle().clone();
             let mgr = Arc::clone(&manager_for_setup);
 
+            // Start hidden in System Tray if launched with `--minimized` (Windows startup)
+            if std::env::args().any(|a| a == "--minimized") {
+                if let Some(win) = app.get_webview_window("main") {
+                    let _ = win.hide();
+                }
+            }
+
+            let mgr_clip = Arc::clone(&manager_for_setup);
+            let mgr_resume = Arc::clone(&manager_for_setup);
             tauri::async_runtime::spawn(async move {
                 mgr.set_app_handle(handle).await;
                 let port = mgr.get_settings().await.api_port;
                 api::start_local_api(mgr, port).await;
+            });
+
+            // Auto-resume unfinished downloads on startup if enabled in Settings
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+                if mgr_resume.get_settings().await.auto_resume_on_startup {
+                    let _ = mgr_resume.resume_all().await;
+                }
+            });
+
+            // Background Clipboard Monitor loop (active only when enabled in Settings)
+            tauri::async_runtime::spawn(async move {
+                let mut last_seen = system::read_clipboard_text().unwrap_or_default();
+                loop {
+                    tokio::time::sleep(std::time::Duration::from_millis(900)).await;
+                    let enabled = mgr_clip.get_settings().await.clipboard_monitor;
+                    if !enabled {
+                        continue;
+                    }
+                    if let Some(text) = system::read_clipboard_text() {
+                        if text != last_seen {
+                            last_seen = text.clone();
+                            if let Some(url) = system::looks_like_downloadable_url(&text) {
+                                let req = models::AddDownloadRequest {
+                                    url,
+                                    filename: None,
+                                    save_dir: None,
+                                    segments: None,
+                                    speed_limit_bps: None,
+                                    cookie: None,
+                                    referer: None,
+                                    user_agent: None,
+                                    auto_start: Some(true),
+                                    format_id: None,
+                                    is_audio_only: None,
+                                };
+                                let _ = mgr_clip.prompt_download(req).await;
+                            }
+                        }
+                    }
+                }
             });
 
             // Build System Tray
@@ -139,6 +191,8 @@ pub fn run() {
             commands::open_file,
             commands::open_folder,
             commands::pick_directory,
+            commands::compute_file_hash,
+            commands::cancel_shutdown,
             commands::take_pending_prompts,
             commands::start_link_refresh,
             commands::cancel_link_refresh,

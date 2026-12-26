@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Pause,
   Play,
@@ -9,16 +9,12 @@ import {
   ChevronDown,
   ChevronUp,
   Gauge,
-  AppWindow,
-  Film,
-  Archive,
-  FileText,
-  Music,
-  Folder,
-  Layers,
   Link2,
+  ShieldCheck,
+  Copy,
 } from "lucide-react";
-import type { Category, DownloadItem } from "../types/download";
+import type { DownloadItem } from "../types/download";
+import { api } from "../lib/tauri";
 import {
   calcPercent,
   extractHost,
@@ -41,24 +37,6 @@ interface DownloadCardProps {
   onRefreshLink: (id: string) => void;
 }
 
-const CategoryIcon: React.FC<{ category: Category }> = ({ category }) => {
-  const cls = "w-5 h-5";
-  switch (category) {
-    case "programs":
-      return <AppWindow className={`${cls} text-violet-400`} />;
-    case "videos":
-      return <Film className={`${cls} text-sky-400`} />;
-    case "archives":
-      return <Archive className={`${cls} text-amber-400`} />;
-    case "documents":
-      return <FileText className={`${cls} text-emerald-400`} />;
-    case "music":
-      return <Music className={`${cls} text-pink-400`} />;
-    default:
-      return <Folder className={`${cls} text-slate-400`} />;
-  }
-};
-
 export const DownloadCard: React.FC<DownloadCardProps> = ({
   item,
   lang,
@@ -77,19 +55,37 @@ export const DownloadCard: React.FC<DownloadCardProps> = ({
   const [limitKbInput, setLimitKbInput] = useState(
     String(Math.round(item.speed_limit_bps / 1024))
   );
+  const [speedHistory, setSpeedHistory] = useState<number[]>([]);
+  const [hashOpen, setHashOpen] = useState(false);
+  const [hashLoading, setHashLoading] = useState(false);
+  const [sha256, setSha256] = useState<string | null>(null);
+  const [expectedHash, setExpectedHash] = useState("");
+  const [hashCopied, setHashCopied] = useState(false);
+
+  useEffect(() => {
+    if (item.status === "downloading") {
+      setSpeedHistory((prev) => [...prev.slice(-27), item.speed_bps]);
+    }
+  }, [item.speed_bps, item.status]);
+
+  const handleComputeHash = async () => {
+    setHashOpen((v) => !v);
+    if (sha256 || hashLoading) return;
+    setHashLoading(true);
+    try {
+      const digest = await api.computeFileHash(item.save_path);
+      setSha256(digest);
+    } catch {
+      setSha256("Error");
+    } finally {
+      setHashLoading(false);
+    }
+  };
 
   const percent =
     item.status === "completed"
       ? 100
       : calcPercent(item.downloaded_size, item.total_size);
-
-  const statusStyles: Record<DownloadItem["status"], string> = {
-    queued: "bg-slate-500/15 text-slate-300 border-slate-500/25",
-    downloading: "bg-sky-500/15 text-sky-300 border-sky-500/30",
-    paused: "bg-amber-500/15 text-amber-300 border-amber-500/30",
-    completed: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
-    failed: "bg-rose-500/15 text-rose-300 border-rose-500/30",
-  };
 
   const statusLabel = t(`status_${item.status}` as Parameters<typeof t>[0]);
   const catLabel = t(`cat_${item.category}` as Parameters<typeof t>[0]);
@@ -101,131 +97,174 @@ export const DownloadCard: React.FC<DownloadCardProps> = ({
   };
 
   return (
-    <div className="rounded-2xl bg-[#111520] border border-white/[0.06] hover:border-white/[0.11] transition-colors p-4 space-y-3">
+    <div className="rounded-lg bg-[#0a0a0a] border border-[#1f1f1f] hover:border-[#383838] transition-colors px-4 py-3.5 space-y-2.5">
       {/* Top Row */}
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-start gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-white/[0.04] border border-white/[0.06] flex items-center justify-center shrink-0 mt-0.5">
-            <CategoryIcon category={item.category} />
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h3
-                className="text-sm font-semibold text-white truncate max-w-md"
-                title={item.filename}
-              >
-                {item.filename}
-              </h3>
-              <span
-                className={`text-[11px] px-2 py-0.5 rounded-full border font-medium ${statusStyles[item.status]}`}
-              >
-                {statusLabel}
-              </span>
-              <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/[0.04] text-slate-400 border border-white/[0.05]">
-                {catLabel}
-              </span>
-              {item.segment_count > 1 && (
-                <span className="text-[11px] px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-300 border border-sky-500/20 flex items-center gap-1">
-                  <Layers className="w-3 h-3" />
-                  {item.segment_count} {t("segments")}
-                </span>
-              )}
-              {item.speed_limit_bps > 0 && (
-                <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-300 border border-amber-500/20 font-mono">
-                  {formatSpeed(item.speed_limit_bps)}
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-slate-500 truncate mt-0.5" title={item.url}>
-              {extractHost(item.url)} • {item.save_path}
-            </p>
-          </div>
-        </div>
-
-        {/* Action Buttons */}
-        <div className="flex items-center gap-1.5 shrink-0">
-          {item.status === "downloading" && (
-            <button
-              onClick={() => onPause(item.id)}
-              title={t("pause")}
-              className="p-2 rounded-lg bg-white/[0.04] hover:bg-amber-500/15 text-slate-300 hover:text-amber-300 transition cursor-pointer"
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2 flex-wrap">
+            <h3
+              className="text-[13px] font-semibold text-white truncate max-w-xl"
+              title={item.filename}
             >
-              <Pause className="w-4 h-4" />
-            </button>
-          )}
-          {(item.status === "paused" || item.status === "queued") && (
-            <button
-              onClick={() => onResume(item.id)}
-              title={t("resume")}
-              className="p-2 rounded-lg bg-white/[0.04] hover:bg-emerald-500/15 text-slate-300 hover:text-emerald-300 transition cursor-pointer"
-            >
-              <Play className="w-4 h-4" />
-            </button>
-          )}
-          {item.status === "failed" && (
-            <button
-              onClick={() => onRetry(item.id)}
-              title={t("retry")}
-              className="p-2 rounded-lg bg-white/[0.04] hover:bg-sky-500/15 text-slate-300 hover:text-sky-300 transition cursor-pointer"
-            >
-              <RotateCcw className="w-4 h-4" />
-            </button>
-          )}
-          {(item.status === "failed" || item.status === "paused") && (
-            <button
-              onClick={() => onRefreshLink(item.id)}
-              title={t("refreshLink")}
-              className="p-2 rounded-lg bg-white/[0.04] hover:bg-violet-500/15 text-slate-300 hover:text-violet-300 transition cursor-pointer"
-            >
-              <Link2 className="w-4 h-4" />
-            </button>
-          )}
-          {item.status === "completed" && (
-            <button
-              onClick={() => onOpenFile(item.save_path)}
-              title={t("openFile")}
-              className="p-2 rounded-lg bg-white/[0.04] hover:bg-sky-500/15 text-slate-300 hover:text-sky-300 transition cursor-pointer"
-            >
-              <ExternalLink className="w-4 h-4" />
-            </button>
-          )}
-          <button
-            onClick={() => onOpenFolder(item.save_path)}
-            title={t("openFolder")}
-            className="p-2 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] text-slate-300 hover:text-white transition cursor-pointer"
-          >
-            <FolderOpen className="w-4 h-4" />
-          </button>
-          {item.status !== "completed" && (
-            <button
-              onClick={() => {
-                setLimitKbInput(String(Math.round(item.speed_limit_bps / 1024)));
-                setEditingLimit((v) => !v);
-              }}
-              title={t("speedLimit")}
-              className={`p-2 rounded-lg transition cursor-pointer ${
-                editingLimit || item.speed_limit_bps > 0
-                  ? "bg-amber-500/15 text-amber-300"
-                  : "bg-white/[0.04] hover:bg-white/[0.1] text-slate-300 hover:text-white"
+              {item.filename}
+            </h3>
+            <span
+              className={`text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded border ${
+                item.status === "downloading"
+                  ? "bg-white text-black border-white font-bold"
+                  : item.status === "completed"
+                  ? "bg-[#141414] text-white border-[#333333]"
+                  : item.status === "failed"
+                  ? "bg-[#1a1010] text-neutral-300 border-[#402222]"
+                  : "bg-[#121212] text-neutral-400 border-[#262626]"
               }`}
             >
-              <Gauge className="w-4 h-4" />
-            </button>
+              {statusLabel}
+            </span>
+            <span className="text-[11px] text-neutral-500 font-mono">
+              {catLabel}
+            </span>
+            {item.segment_count > 1 && (
+              <span className="text-[11px] text-neutral-500 font-mono">
+                · {item.segment_count} {t("segments")}
+              </span>
+            )}
+            {item.speed_limit_bps > 0 && (
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#141414] border border-[#2a2a2a] text-neutral-300 font-mono">
+                {formatSpeed(item.speed_limit_bps)}
+              </span>
+            )}
+          </div>
+          <p className="text-[11px] text-neutral-500 font-mono truncate mt-1" title={item.url}>
+            {extractHost(item.url)} · {formatBytes(item.downloaded_size)}
+            {item.total_size > 0 ? ` / ${formatBytes(item.total_size)}` : ""}
+            {item.total_size > 0 ? ` · ${percent.toFixed(1)}%` : ""}
+          </p>
+        </div>
+
+        {/* Right Speed + Actions */}
+        <div className="flex items-center gap-3 shrink-0">
+          {item.status === "downloading" && (
+            <div className="text-right font-mono pr-1">
+              <div className="text-xs font-semibold text-white">
+                {formatSpeed(item.speed_bps)}
+              </div>
+              <div className="text-[10px] text-neutral-500">
+                {formatEta(item.eta_seconds)}
+              </div>
+            </div>
           )}
-          <button
-            onClick={() => onRemove(item.id, false)}
-            title={t("remove")}
-            className="p-2 rounded-lg bg-white/[0.04] hover:bg-rose-500/15 text-slate-400 hover:text-rose-400 transition cursor-pointer"
-          >
-            <Trash2 className="w-4 h-4" />
-          </button>
+
+          <div className="flex items-center gap-1">
+            {item.status === "downloading" && (
+              <button
+                onClick={() => onPause(item.id)}
+                title={t("pause")}
+                className="p-1.5 rounded-md bg-[#121212] hover:bg-[#222222] border border-[#242424] text-neutral-300 hover:text-white transition cursor-pointer"
+              >
+                <Pause className="w-3.5 h-3.5" />
+              </button>
+            )}
+            {(item.status === "paused" || item.status === "queued") && (
+              <button
+                onClick={() => onResume(item.id)}
+                title={t("resume")}
+                className="p-1.5 rounded-md bg-[#121212] hover:bg-white border border-[#242424] text-neutral-300 hover:text-black transition cursor-pointer"
+              >
+                <Play className="w-3.5 h-3.5" />
+              </button>
+            )}
+            {item.status === "failed" && (
+              <button
+                onClick={() => onRetry(item.id)}
+                title={t("retry")}
+                className="p-1.5 rounded-md bg-[#121212] hover:bg-white border border-[#242424] text-neutral-300 hover:text-black transition cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </button>
+            )}
+            {(item.status === "failed" || item.status === "paused") && (
+              <button
+                onClick={() => onRefreshLink(item.id)}
+                title={t("refreshLink")}
+                className="p-1.5 rounded-md bg-[#121212] hover:bg-[#222222] border border-[#242424] text-neutral-300 hover:text-white transition cursor-pointer"
+              >
+                <Link2 className="w-3.5 h-3.5" />
+              </button>
+            )}
+            {item.status === "completed" && (
+              <>
+                <button
+                  onClick={() => void handleComputeHash()}
+                  title={t("verifySha256")}
+                  className={`p-1.5 rounded-md border transition cursor-pointer ${
+                    hashOpen
+                      ? "bg-white text-black border-white"
+                      : "bg-[#121212] hover:bg-[#222222] border-[#242424] text-neutral-300 hover:text-white"
+                  }`}
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => onOpenFile(item.save_path)}
+                  title={t("openFile")}
+                  className="p-1.5 rounded-md bg-[#121212] hover:bg-white border border-[#242424] text-neutral-300 hover:text-black transition cursor-pointer"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </button>
+              </>
+            )}
+            <button
+              onClick={() => onOpenFolder(item.save_path)}
+              title={t("openFolder")}
+              className="p-1.5 rounded-md bg-[#121212] hover:bg-[#222222] border border-[#242424] text-neutral-300 hover:text-white transition cursor-pointer"
+            >
+              <FolderOpen className="w-3.5 h-3.5" />
+            </button>
+            {item.status !== "completed" && (
+              <button
+                onClick={() => {
+                  setLimitKbInput(String(Math.round(item.speed_limit_bps / 1024)));
+                  setEditingLimit((v) => !v);
+                }}
+                title={t("speedLimit")}
+                className={`p-1.5 rounded-md border transition cursor-pointer ${
+                  editingLimit || item.speed_limit_bps > 0
+                    ? "bg-white text-black border-white"
+                    : "bg-[#121212] hover:bg-[#222222] border-[#242424] text-neutral-300 hover:text-white"
+                }`}
+              >
+                <Gauge className="w-3.5 h-3.5" />
+              </button>
+            )}
+            {item.segments.length > 1 && (
+              <button
+                onClick={() => setExpanded((v) => !v)}
+                title={expanded ? t("hideSegments") : t("showSegments")}
+                className="p-1.5 rounded-md bg-[#121212] hover:bg-[#222222] border border-[#242424] text-neutral-400 hover:text-white transition cursor-pointer"
+              >
+                {expanded ? (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                )}
+              </button>
+            )}
+            <button
+              onClick={() => onRemove(item.id, false)}
+              title={t("remove")}
+              className="p-1.5 rounded-md bg-[#121212] hover:bg-[#222222] border border-[#242424] text-neutral-500 hover:text-white transition cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Inline per-download speed limit editor */}
+      {/* Inline speed limit editor */}
       {editingLimit && (
-        <div className="flex items-center gap-2 bg-white/[0.03] border border-white/[0.07] rounded-xl px-3 py-2 text-xs">
-          <span className="text-slate-400">{t("setLimitPrompt")}</span>
+        <div className="flex items-center gap-2 bg-black border border-[#262626] rounded-md px-3 py-2 text-xs">
+          <span className="text-neutral-400">{t("setLimitPrompt")}</span>
           <input
             type="number"
             min={0}
@@ -233,165 +272,197 @@ export const DownloadCard: React.FC<DownloadCardProps> = ({
             value={limitKbInput}
             onChange={(e) => setLimitKbInput(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleSaveLimit()}
-            className="w-28 px-2.5 py-1 rounded-lg bg-[#090b10] border border-white/10 text-white font-mono focus:outline-none focus:border-sky-500"
+            className="w-28 px-2.5 py-1 rounded bg-[#0a0a0a] border border-[#333333] text-white font-mono focus:outline-none focus:border-white"
           />
           <button
             onClick={handleSaveLimit}
-            className="px-2.5 py-1 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold cursor-pointer"
+            className="px-2.5 py-1 rounded bg-white hover:bg-neutral-200 text-black font-semibold cursor-pointer"
           >
             {t("apply")}
           </button>
         </div>
       )}
 
-      {/* Multi-Segment Live Progress Bar */}
-      <div className="space-y-1.5">
-        <div className="flex gap-1 h-2.5 w-full">
-          {item.segments.length > 0 ? (
-            item.segments.map((seg) => {
-              const segTotal =
-                seg.end >= seg.start && item.total_size > 0
-                  ? seg.end - seg.start + 1
-                  : 0;
-              const segPct =
-                item.status === "completed" || seg.completed
-                  ? 100
-                  : segTotal > 0
-                  ? Math.min(100, (seg.downloaded / segTotal) * 100)
-                  : item.status === "downloading"
-                  ? 100
-                  : 0;
+      {/* Monochrome Multi-Segment Progress Bar */}
+      <div className="flex gap-1 h-1.5 w-full">
+        {item.segments.length > 0 ? (
+          item.segments.map((seg) => {
+            const segTotal =
+              seg.end >= seg.start && item.total_size > 0
+                ? seg.end - seg.start + 1
+                : 0;
+            const segPct =
+              item.status === "completed" || seg.completed
+                ? 100
+                : segTotal > 0
+                ? Math.min(100, (seg.downloaded / segTotal) * 100)
+                : item.status === "downloading"
+                ? 100
+                : 0;
 
-              const fillClass =
-                item.status === "completed"
-                  ? "bg-emerald-400"
-                  : item.status === "failed"
-                  ? "bg-rose-500"
-                  : item.status === "paused"
-                  ? "bg-amber-400/80"
-                  : "bg-gradient-to-r from-sky-500 to-cyan-300";
+            const fillClass =
+              item.status === "paused"
+                ? "bg-neutral-600"
+                : item.status === "failed"
+                ? "bg-neutral-500"
+                : "bg-white";
 
-              return (
-                <div
-                  key={seg.index}
-                  title={`#${seg.index + 1}: ${segPct.toFixed(1)}% (${formatBytes(
-                    seg.downloaded
-                  )})`}
-                  className="flex-1 bg-white/[0.06] rounded-full overflow-hidden"
-                >
-                  <div
-                    className={`h-full transition-all duration-150 ${fillClass} ${
-                      item.status === "downloading" && segTotal === 0
-                        ? "animate-pulse opacity-60"
-                        : ""
-                    }`}
-                    style={{ width: `${segPct}%` }}
-                  />
-                </div>
-              );
-            })
-          ) : (
-            <div className="flex-1 bg-white/[0.06] rounded-full overflow-hidden">
+            return (
               <div
-                className="h-full bg-sky-500 transition-all duration-150"
-                style={{ width: `${percent}%` }}
-              />
-            </div>
-          )}
-        </div>
-
-        {/* Stats Row */}
-        <div className="flex items-center justify-between text-xs text-slate-400">
-          <div className="flex items-center gap-3 font-mono">
-            <span className="text-slate-200">
-              {formatBytes(item.downloaded_size)}
-              {item.total_size > 0 ? ` / ${formatBytes(item.total_size)}` : ""}
-            </span>
-            {item.total_size > 0 && (
-              <span className="text-sky-400 font-semibold">
-                {percent.toFixed(1)}%
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-3">
-            {item.status === "downloading" && (
-              <>
-                <span className="font-mono text-emerald-300 font-medium">
-                  {formatSpeed(item.speed_bps)}
-                </span>
-                <span className="text-slate-500">•</span>
-                <span className="font-mono text-slate-300">
-                  {t("eta")}: {formatEta(item.eta_seconds)}
-                </span>
-              </>
-            )}
-            {item.segments.length > 1 && (
-              <button
-                onClick={() => setExpanded((v) => !v)}
-                className="flex items-center gap-1 text-[11px] text-slate-400 hover:text-sky-300 transition cursor-pointer"
+                key={seg.index}
+                title={`#${seg.index + 1}: ${segPct.toFixed(1)}% (${formatBytes(
+                  seg.downloaded
+                )})`}
+                className="flex-1 bg-[#1a1a1a] rounded-[2px] overflow-hidden"
               >
-                {expanded ? (
-                  <>
-                    <ChevronUp className="w-3.5 h-3.5" />
-                    {t("hideSegments")}
-                  </>
-                ) : (
-                  <>
-                    <ChevronDown className="w-3.5 h-3.5" />
-                    {t("showSegments")}
-                  </>
-                )}
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Error Message */}
-        {item.error_message && (
-          <p className="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/20 rounded-lg px-2.5 py-1.5">
-            {item.error_message}
-          </p>
-        )}
-
-        {/* Expandable Segment Breakdown */}
-        {expanded && item.segments.length > 1 && (
-          <div className="pt-2 grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {item.segments.map((seg) => {
-              const segTotal =
-                seg.end >= seg.start ? seg.end - seg.start + 1 : 0;
-              const segPct =
-                seg.completed || item.status === "completed"
-                  ? 100
-                  : calcPercent(seg.downloaded, segTotal);
-              return (
                 <div
-                  key={seg.index}
-                  className="rounded-lg bg-[#0b0e14] border border-white/[0.05] px-2.5 py-1.5 text-[11px]"
-                >
-                  <div className="flex items-center justify-between text-slate-400 mb-1">
-                    <span className="font-mono">#{seg.index + 1}</span>
-                    <span className="font-mono text-sky-300">
-                      {segPct.toFixed(0)}%
-                    </span>
-                  </div>
-                  <div className="h-1 bg-white/[0.06] rounded-full overflow-hidden">
-                    <div
-                      className={`h-full ${
-                        seg.completed ? "bg-emerald-400" : "bg-sky-400"
-                      }`}
-                      style={{ width: `${segPct}%` }}
-                    />
-                  </div>
-                  <p className="text-[10px] text-slate-500 font-mono mt-1 truncate">
-                    {formatBytes(seg.downloaded)} / {formatBytes(segTotal)}
-                  </p>
-                </div>
-              );
-            })}
+                  className={`h-full transition-all duration-150 ${fillClass} ${
+                    item.status === "downloading" && segTotal === 0
+                      ? "animate-pulse opacity-60"
+                      : ""
+                  }`}
+                  style={{ width: `${segPct}%` }}
+                />
+              </div>
+            );
+          })
+        ) : (
+          <div className="flex-1 bg-[#1a1a1a] rounded-[2px] overflow-hidden">
+            <div
+              className="h-full bg-white transition-all duration-150"
+              style={{ width: `${percent}%` }}
+            />
           </div>
         )}
       </div>
+
+      {/* Error Message */}
+      {item.error_message && (
+        <p className="text-[11px] font-mono text-neutral-300 bg-[#140e0e] border border-[#3a2020] rounded-md px-2.5 py-1.5">
+          {item.error_message}
+        </p>
+      )}
+
+      {/* SHA-256 Checksum Verifier */}
+      {hashOpen && item.status === "completed" && (
+        <div className="rounded-md bg-black border border-[#242424] p-3 space-y-2 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-neutral-400 font-mono text-[11px]">SHA-256</span>
+            {hashLoading ? (
+              <span className="text-white font-mono text-[11px]">{t("computingHash")}</span>
+            ) : (
+              <div className="flex items-center gap-2 min-w-0 flex-1 justify-end">
+                <code className="text-[11px] font-mono text-white truncate">
+                  {sha256}
+                </code>
+                {sha256 && sha256 !== "Error" && (
+                  <button
+                    onClick={() => {
+                      navigator.clipboard?.writeText(sha256);
+                      setHashCopied(true);
+                      setTimeout(() => setHashCopied(false), 1500);
+                    }}
+                    className="px-2 py-0.5 rounded bg-[#181818] hover:bg-white hover:text-black border border-[#2a2a2a] text-[10px] text-neutral-200 flex items-center gap-1 shrink-0 cursor-pointer"
+                  >
+                    <Copy className="w-3 h-3" />
+                    {hashCopied ? t("hashCopied") : "Copy"}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+          {sha256 && sha256 !== "Error" && (
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={expectedHash}
+                onChange={(e) => setExpectedHash(e.target.value)}
+                placeholder={t("expectedHashPlaceholder")}
+                className="flex-1 px-2.5 py-1 rounded bg-[#0a0a0a] border border-[#262626] text-[11px] font-mono text-white placeholder:text-neutral-600 focus:outline-none focus:border-white"
+              />
+              {expectedHash.trim().length > 0 && (
+                <span
+                  className={`text-[11px] font-mono font-semibold px-2 py-1 rounded shrink-0 ${
+                    expectedHash.trim().toLowerCase() === sha256.toLowerCase()
+                      ? "bg-white text-black"
+                      : "bg-[#222222] text-neutral-300 border border-[#444444]"
+                  }`}
+                >
+                  {expectedHash.trim().toLowerCase() === sha256.toLowerCase()
+                    ? t("hashMatch")
+                    : t("hashMismatch")}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Monochrome Live Speed Sparkline */}
+      {item.status === "downloading" && speedHistory.length >= 2 && (
+        <div>
+          {(() => {
+            const max = Math.max(...speedHistory, 1);
+            const w = 320;
+            const h = 24;
+            const pts = speedHistory
+              .map((v, idx) => {
+                const x = (idx / (speedHistory.length - 1)) * w;
+                const y = h - (v / max) * (h - 4) - 2;
+                return `${x.toFixed(1)},${y.toFixed(1)}`;
+              })
+              .join(" ");
+            const area = `0,${h} ${pts} ${w},${h}`;
+            return (
+              <svg
+                viewBox={`0 0 ${w} ${h}`}
+                preserveAspectRatio="none"
+                className="w-full h-6 rounded bg-black border border-[#1a1a1a]"
+              >
+                <polygon points={area} fill="rgba(255, 255, 255, 0.08)" />
+                <polyline
+                  points={pts}
+                  fill="none"
+                  stroke="#ffffff"
+                  strokeWidth="1.4"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            );
+          })()}
+        </div>
+      )}
+
+      {/* Expandable Segment Breakdown */}
+      {expanded && item.segments.length > 1 && (
+        <div className="pt-1 grid grid-cols-4 sm:grid-cols-8 gap-1.5">
+          {item.segments.map((seg) => {
+            const segTotal =
+              seg.end >= seg.start ? seg.end - seg.start + 1 : 0;
+            const segPct =
+              seg.completed || item.status === "completed"
+                ? 100
+                : calcPercent(seg.downloaded, segTotal);
+            return (
+              <div
+                key={seg.index}
+                className="rounded bg-black border border-[#1f1f1f] px-2 py-1.5 text-[10px]"
+              >
+                <div className="flex items-center justify-between text-neutral-500 font-mono mb-1">
+                  <span>#{seg.index + 1}</span>
+                  <span className="text-white">{segPct.toFixed(0)}%</span>
+                </div>
+                <div className="h-1 bg-[#1a1a1a] rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-white"
+                    style={{ width: `${segPct}%` }}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 };

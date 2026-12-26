@@ -103,6 +103,24 @@ fn default_true() -> bool {
     true
 }
 
+fn default_retry_count() -> u8 {
+    4
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum PostAction {
+    None,
+    Sleep,
+    Shutdown,
+}
+
+impl Default for PostAction {
+    fn default() -> Self {
+        PostAction::None
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppSettings {
     pub download_dir: String,
@@ -116,6 +134,22 @@ pub struct AppSettings {
     pub api_port: u16,
     #[serde(default = "default_true")]
     pub confirm_browser_downloads: bool,
+    #[serde(default)]
+    pub start_with_windows: bool,
+    #[serde(default = "default_true")]
+    pub start_minimized: bool,
+    #[serde(default)]
+    pub auto_resume_on_startup: bool,
+    #[serde(default)]
+    pub clipboard_monitor: bool,
+    #[serde(default = "default_true")]
+    pub play_sound_on_complete: bool,
+    #[serde(default = "default_retry_count")]
+    pub max_retries: u8,
+    #[serde(default)]
+    pub proxy_url: String,
+    #[serde(default)]
+    pub post_action: PostAction,
 }
 
 impl Default for AppSettings {
@@ -129,13 +163,28 @@ impl Default for AppSettings {
             default_segments: 8,
             global_speed_limit_bps: 0,
             auto_categorize: true,
-            max_concurrent_downloads: 4,
+            max_concurrent_downloads: 3,
             language: "tr".to_string(),
             minimize_to_tray: true,
             api_port: 45990,
             confirm_browser_downloads: true,
+            start_with_windows: false,
+            start_minimized: true,
+            auto_resume_on_startup: false,
+            clipboard_monitor: false,
+            play_sound_on_complete: true,
+            max_retries: 4,
+            proxy_url: String::new(),
+            post_action: PostAction::None,
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BatchLinkItem {
+    pub url: String,
+    pub filename: Option<String>,
+    pub referer: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

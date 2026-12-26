@@ -8,11 +8,11 @@
   </head>
   <body>
     <div class="container">
-      <!-- Header -->
+      <!-- Editorial Header -->
       <header class="header">
         <div class="brand">
           <img src="icons/icon48.png" alt="StreamDownloader" class="logo" />
-          <div>
+          <div class="brand-meta">
             <h1>StreamDownloader</h1>
             <div class="status-row">
               <span id="statusDot" class="dot offline"></span>
@@ -20,21 +20,34 @@
             </div>
           </div>
         </div>
-        <button id="langBtn" class="lang-btn" title="TR / EN">TR</button>
+        <div class="header-actions">
+          <button id="appActionBtn" class="btn-outline" title="StreamDownloader">Aç</button>
+          <button id="langBtn" class="lang-btn" title="TR / EN">TR</button>
+        </div>
       </header>
 
-      <!-- Quick Capture Toggle -->
-      <section class="card toggle-card">
-        <div>
-          <div id="captureTitle" class="card-title">İndirme Yakalama</div>
-          <div id="captureSub" class="card-sub">
-            Tarayıcı indirmelerini StreamDownloader'a yönlendir
+      <!-- Quick Capture Toggle + Link Grabber -->
+      <section class="card stack-card">
+        <div class="toggle-row">
+          <div>
+            <div id="captureTitle" class="card-title">İndirme Yakalama</div>
+            <div id="captureSub" class="card-sub">
+              Tarayıcı indirmelerini StreamDownloader'a yönlendir
+            </div>
           </div>
+          <label class="switch">
+            <input type="checkbox" id="enabledToggle" />
+            <span class="slider"></span>
+          </label>
         </div>
-        <label class="switch">
-          <input type="checkbox" id="enabledToggle" />
-          <span class="slider"></span>
-        </label>
+        <div class="divider"></div>
+        <button id="grabPageBtn" class="grab-btn">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+          </svg>
+          <span id="grabPageLabel">Sayfadaki Linkleri Yakala</span>
+        </button>
       </section>
 
       <!-- Tabs -->
@@ -44,7 +57,7 @@
           <span id="mediaCount" class="badge">0</span>
         </button>
         <button class="tab" data-tab="exclusions">
-          <span id="tabExclusionsLabel">Hariç Tutulanlar</span>
+          <span id="tabExclusionsLabel">Hariç Tut</span>
         </button>
         <button class="tab" data-tab="settings">
           <span id="tabSettingsLabel">Ayarlar</span>
@@ -53,6 +66,16 @@
 
       <!-- Tab: Detected Open Media -->
       <section id="panel-media" class="panel active">
+        <div id="videoQuickCard" class="video-quick hidden">
+          <div class="video-quick-info">
+            <div id="videoQuickTitle" class="media-name">Video</div>
+            <div id="videoQuickSub" class="muted">Hızlı indirme</div>
+          </div>
+          <div class="video-quick-btns">
+            <button id="quick1080Btn" class="btn-primary">1080p</button>
+            <button id="quickMp3Btn" class="btn-secondary">MP3</button>
+          </div>
+        </div>
         <div class="panel-header">
           <span id="mediaHint" class="muted">Sayfadaki açık medya akışları</span>
           <button id="clearMediaBtn" class="link-btn">Temizle</button>
@@ -64,8 +87,18 @@
       <section id="panel-exclusions" class="panel">
         <div id="currentSiteBox" class="site-box">
           <span id="currentSiteHost" class="host-label">—</span>
-          <button id="toggleSiteBtn" class="btn-secondary">Bu Siteyi Hariç Tut</button>
+          <button id="toggleSiteBtn" class="btn-secondary">Hariç Tut</button>
         </div>
+        <form id="addDomainForm" class="domain-form">
+          <input
+            type="text"
+            id="domainInput"
+            class="input"
+            placeholder="example.com"
+            autocomplete="off"
+          />
+          <button type="submit" id="addDomainBtn" class="btn-primary">Ekle</button>
+        </form>
         <div id="exclusionList" class="list"></div>
       </section>
 
@@ -74,20 +107,48 @@
         <div class="setting-row">
           <label id="minSizeLabel" for="minSizeSelect">Minimum Boyut Eşiği</label>
           <select id="minSizeSelect" class="select">
-            <option value="0">Tümü (0 B)</option>
+            <option value="0">0 B (Tümü)</option>
             <option value="1048576">1 MB</option>
             <option value="5242880">5 MB</option>
             <option value="10485760">10 MB</option>
             <option value="52428800">50 MB</option>
           </select>
         </div>
+
+        <div class="setting-row">
+          <div>
+            <div id="videoBarLabel" class="setting-title">Yüzen Video Çubuğu</div>
+            <div id="videoBarSub" class="muted">Videoların üzerinde indirme çubuğu göster</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="videoBarToggle" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="setting-row">
+          <div>
+            <div id="autoLaunchLabel" class="setting-title">Otomatik Başlat</div>
+            <div id="autoLaunchSub" class="muted">İndirme yakalandığında uygulamayı aç</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="autoLaunchToggle" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="hint-box">
+          <kbd>Alt</kbd> + <span id="altBypassHint">Tıkla: Bu indirmeyi tarayıcıda bırak</span>
+        </div>
+
         <div class="api-box">
-          <span class="muted">Local API:</span>
-          <code>http://127.0.0.1:45990</code>
+          <span class="muted">API</span>
+          <code>127.0.0.1:45990</code>
+          <span class="version-tag">v1.3.0</span>
         </div>
       </section>
     </div>
 
-    <script src="popup.js" type="module"></script>
+    <script src="popup.js"></script>
   </body>
 </html>

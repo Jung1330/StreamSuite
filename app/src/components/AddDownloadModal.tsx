@@ -90,25 +90,23 @@ export const AddDownloadModal: React.FC<AddDownloadModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="w-full max-w-lg rounded-2xl bg-[#111520] border border-white/10 shadow-2xl overflow-hidden">
-        {/* Modal Header */}
-        <div className="px-5 py-4 border-b border-white/[0.06] flex items-center justify-between">
-          <h2 className="text-base font-semibold text-white">
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+      <div className="w-full max-w-lg rounded-xl bg-black border border-[#262626] shadow-2xl overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#1f1f1f] bg-[#0a0a0a] flex items-center justify-between">
+          <h2 className="text-sm font-bold text-white">
             {t("addModalTitle")}
           </h2>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.06] cursor-pointer"
+            className="p-1.5 rounded-md text-neutral-500 hover:text-white hover:bg-[#171717] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
-          {/* URL + Probe */}
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-slate-300">
+            <label className="text-xs font-medium text-neutral-300">
               {t("urlLabel")}
             </label>
             <div className="flex gap-2">
@@ -119,13 +117,13 @@ export const AddDownloadModal: React.FC<AddDownloadModalProps> = ({
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
                 placeholder={t("urlPlaceholder")}
-                className="flex-1 px-3.5 py-2 rounded-xl bg-[#090b10] border border-white/10 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                className="flex-1 px-3 py-2 rounded-md bg-[#0a0a0a] border border-[#262626] text-xs text-white placeholder:text-neutral-600 focus:outline-none focus:border-white"
               />
               <button
                 type="button"
                 onClick={handleProbe}
                 disabled={probing || !url.trim()}
-                className="px-3.5 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.1] disabled:opacity-40 text-xs font-medium text-slate-200 flex items-center gap-1.5 transition cursor-pointer"
+                className="px-3 py-2 rounded-md bg-[#161616] hover:bg-white hover:text-black border border-[#2c2c2c] disabled:opacity-40 text-xs font-medium text-white flex items-center gap-1.5 transition cursor-pointer"
               >
                 <Search className="w-3.5 h-3.5" />
                 {probing ? t("probing") : t("probeBtn")}
@@ -133,22 +131,21 @@ export const AddDownloadModal: React.FC<AddDownloadModalProps> = ({
             </div>
           </div>
 
-          {/* Probe Result Badge */}
           {probe && (
-            <div className="rounded-xl bg-sky-500/10 border border-sky-500/20 px-3.5 py-2.5 text-xs flex items-center justify-between gap-2">
+            <div className="rounded-md bg-[#0a0a0a] border border-[#2a2a2a] px-3.5 py-2.5 text-xs flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 {probe.accept_ranges ? (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <CheckCircle2 className="w-3.5 h-3.5 text-white shrink-0" />
                 ) : (
-                  <Info className="w-4 h-4 text-amber-400 shrink-0" />
+                  <Info className="w-3.5 h-3.5 text-neutral-400 shrink-0" />
                 )}
-                <span className="text-slate-200 truncate">
+                <span className="text-neutral-200 truncate">
                   {probe.accept_ranges
                     ? t("rangeSupported")
                     : t("rangeNotSupported")}
                 </span>
               </div>
-              <span className="font-mono text-sky-300 shrink-0">
+              <span className="font-mono text-white font-semibold shrink-0">
                 {probe.total_size > 0
                   ? formatBytes(probe.total_size)
                   : t("unknownSize")}
@@ -156,9 +153,8 @@ export const AddDownloadModal: React.FC<AddDownloadModalProps> = ({
             </div>
           )}
 
-          {/* Filename */}
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-slate-300">
+            <label className="text-xs font-medium text-neutral-300">
               {t("filenameLabel")}
             </label>
             <input
@@ -166,19 +162,18 @@ export const AddDownloadModal: React.FC<AddDownloadModalProps> = ({
               value={filename}
               onChange={(e) => setFilename(e.target.value)}
               placeholder={t("filenamePlaceholder")}
-              className="w-full px-3.5 py-2 rounded-xl bg-[#090b10] border border-white/10 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+              className="w-full px-3 py-2 rounded-md bg-[#0a0a0a] border border-[#262626] text-xs text-white placeholder:text-neutral-600 focus:outline-none focus:border-white"
             />
           </div>
 
-          {/* Segments & Speed Limit */}
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-slate-300 flex items-center justify-between">
+              <label className="text-xs font-medium text-neutral-300 flex items-center justify-between">
                 <span className="flex items-center gap-1">
-                  <Layers className="w-3.5 h-3.5 text-sky-400" />
+                  <Layers className="w-3.5 h-3.5 text-neutral-400" />
                   {t("segmentsLabel")}
                 </span>
-                <span className="font-mono text-sky-400 font-semibold">
+                <span className="font-mono text-white font-bold">
                   {segments}
                 </span>
               </label>
@@ -188,12 +183,12 @@ export const AddDownloadModal: React.FC<AddDownloadModalProps> = ({
                 max={16}
                 value={segments}
                 onChange={(e) => setSegments(Number(e.target.value))}
-                className="w-full accent-sky-500 mt-1"
+                className="w-full accent-white mt-1"
               />
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-medium text-slate-300">
+              <label className="text-xs font-medium text-neutral-300">
                 {t("speedLimitLabel")}
               </label>
               <input
@@ -202,17 +197,16 @@ export const AddDownloadModal: React.FC<AddDownloadModalProps> = ({
                 step={128}
                 value={speedLimitKb}
                 onChange={(e) => setSpeedLimitKb(e.target.value)}
-                className="w-full px-3 py-1.5 rounded-xl bg-[#090b10] border border-white/10 text-sm text-white font-mono focus:outline-none focus:border-sky-500"
+                className="w-full px-3 py-1.5 rounded-md bg-[#0a0a0a] border border-[#262626] text-xs text-white font-mono focus:outline-none focus:border-white"
               />
             </div>
           </div>
 
-          {/* Collapsible Custom Headers */}
-          <div className="rounded-xl border border-white/[0.06] bg-[#0b0e14]">
+          <div className="rounded-md border border-[#1f1f1f] bg-[#0a0a0a]">
             <button
               type="button"
               onClick={() => setShowHeaders((v) => !v)}
-              className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-medium text-slate-300 hover:text-white cursor-pointer"
+              className="w-full px-3.5 py-2.5 flex items-center justify-between text-xs font-medium text-neutral-300 hover:text-white cursor-pointer"
             >
               <span>{t("advancedHeaders")}</span>
               {showHeaders ? (
@@ -222,51 +216,50 @@ export const AddDownloadModal: React.FC<AddDownloadModalProps> = ({
               )}
             </button>
             {showHeaders && (
-              <div className="px-3.5 pb-3.5 space-y-2.5 border-t border-white/[0.06] pt-3">
+              <div className="px-3.5 pb-3.5 space-y-2 border-t border-[#1f1f1f] pt-3">
                 <input
                   type="text"
                   value={referer}
                   onChange={(e) => setReferer(e.target.value)}
                   placeholder={t("refererLabel")}
-                  className="w-full px-3 py-1.5 rounded-lg bg-[#090b10] border border-white/10 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                  className="w-full px-3 py-1.5 rounded bg-black border border-[#262626] text-xs text-white placeholder:text-neutral-600 focus:outline-none focus:border-white"
                 />
                 <input
                   type="text"
                   value={cookie}
                   onChange={(e) => setCookie(e.target.value)}
                   placeholder={t("cookieLabel")}
-                  className="w-full px-3 py-1.5 rounded-lg bg-[#090b10] border border-white/10 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                  className="w-full px-3 py-1.5 rounded bg-black border border-[#262626] text-xs text-white placeholder:text-neutral-600 focus:outline-none focus:border-white"
                 />
                 <input
                   type="text"
                   value={userAgent}
                   onChange={(e) => setUserAgent(e.target.value)}
                   placeholder={t("userAgentLabel")}
-                  className="w-full px-3 py-1.5 rounded-lg bg-[#090b10] border border-white/10 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-sky-500"
+                  className="w-full px-3 py-1.5 rounded bg-black border border-[#262626] text-xs text-white placeholder:text-neutral-600 focus:outline-none focus:border-white"
                 />
               </div>
             )}
           </div>
 
           {error && (
-            <p className="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/20 rounded-xl px-3 py-2">
+            <p className="text-xs font-mono text-neutral-300 bg-[#140e0e] border border-[#3a2020] rounded-md px-3 py-2">
               {error}
             </p>
           )}
 
-          {/* Footer Buttons */}
           <div className="flex items-center justify-end gap-2 pt-2">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] text-sm text-slate-300 transition cursor-pointer"
+              className="px-4 py-1.5 rounded-md bg-[#0a0a0a] hover:bg-[#171717] border border-[#262626] text-xs text-neutral-300 transition cursor-pointer"
             >
               {t("cancel")}
             </button>
             <button
               type="submit"
               disabled={submitting || !url.trim()}
-              className="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-40 text-slate-950 font-semibold text-sm shadow-lg shadow-sky-500/20 transition cursor-pointer"
+              className="px-4 py-1.5 rounded-md bg-white hover:bg-neutral-200 disabled:opacity-40 text-black font-bold text-xs transition cursor-pointer"
             >
               {t("startDownload")}
             </button>
