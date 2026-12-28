@@ -154,16 +154,19 @@ pub fn read_clipboard_text() -> Option<String> {
     None
 }
 
-/// Returns true if a clipboard string is a single clean HTTP/HTTPS URL that looks downloadable.
+/// Returns true if a clipboard string is a single clean HTTP/HTTPS/magnet URL that looks downloadable.
 pub fn looks_like_downloadable_url(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     if trimmed.contains('\n') || trimmed.contains('\r') || trimmed.contains(' ') {
         return None;
     }
-    if !trimmed.starts_with("http://") && !trimmed.starts_with("https://") {
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("magnet:?xt=urn:btih:") || lower.starts_with("magnet:?xt=urn:btmh:") {
+        return Some(trimmed.to_string());
+    }
+    if !lower.starts_with("http://") && !lower.starts_with("https://") {
         return None;
     }
-    let lower = trimmed.to_ascii_lowercase();
     let is_video_host = lower.contains("youtube.com/watch")
         || lower.contains("youtube.com/shorts/")
         || lower.contains("youtu.be/")
@@ -180,7 +183,7 @@ pub fn looks_like_downloadable_url(raw: &str) -> Option<String> {
     let path_only = lower.split('?').next().unwrap_or(&lower);
     const EXTS: &[&str] = &[
         ".exe", ".msi", ".zip", ".rar", ".7z", ".tar", ".gz", ".iso", ".mp4", ".mkv", ".webm",
-        ".avi", ".mp3", ".flac", ".wav", ".pdf", ".apk", ".dmg", ".bin", ".deb", ".rpm",
+        ".avi", ".mp3", ".flac", ".wav", ".pdf", ".apk", ".dmg", ".bin", ".deb", ".rpm", ".torrent",
     ];
     if EXTS.iter().any(|e| path_only.ends_with(e)) {
         return Some(trimmed.to_string());

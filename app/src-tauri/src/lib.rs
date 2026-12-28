@@ -8,6 +8,7 @@ mod native_host;
 mod resolver;
 mod storage;
 mod system;
+mod torrent;
 mod ytdlp;
 
 pub fn handle_native_host() {
@@ -193,6 +194,7 @@ pub fn run() {
             commands::open_file,
             commands::open_folder,
             commands::pick_directory,
+            commands::pick_torrent_file,
             commands::compute_file_hash,
             commands::cancel_shutdown,
             commands::take_pending_prompts,

@@ -193,8 +193,8 @@
       hostEl.style.top = `${top}px`;
       hostEl.style.right = `${right}px`;
     } else {
-      hostEl.style.top = "16px";
-      hostEl.style.right = "16px";
+      hostEl.style.top = "72px";
+      hostEl.style.right = "20px";
     }
   }
 
@@ -508,7 +508,7 @@
     } catch {}
   }
 
-  // Click-away closes dropdown; Alt+Click temporarily bypasses StreamDownloader interception
+  // Click-away closes dropdown; Alt+Click bypasses interception; Magnet links go straight to StreamDownloader
   document.addEventListener(
     "click",
     (e) => {
@@ -517,6 +517,24 @@
           const p = ext.runtime.sendMessage({ type: "BYPASS_NEXT_DOWNLOAD" });
           if (p && p.catch) p.catch(() => {});
         } catch {}
+        return;
+      }
+      if (enabled && !excluded && e.button === 0 && !e.ctrlKey && !e.shiftKey && !e.metaKey) {
+        const anchor = e.target && e.target.closest ? e.target.closest('a[href^="magnet:?"]') : null;
+        if (anchor && anchor.href) {
+          e.preventDefault();
+          e.stopPropagation();
+          try {
+            const p = ext.runtime.sendMessage({
+              type: "SEND_MEDIA",
+              url: anchor.href,
+              referrer: location.href,
+              prompt: true,
+            });
+            if (p && p.catch) p.catch(() => {});
+          } catch {}
+          return;
+        }
       }
       if (dropdownOpen && hostEl && !e.composedPath().includes(hostEl)) {
         dropdownOpen = false;
@@ -541,14 +559,14 @@
     const seen = new Set();
     const out = [];
     const FILE_EXT_RE =
-      /\.(zip|rar|7z|tar|gz|bz2|xz|iso|img|exe|msi|msix|mp4|mkv|webm|avi|mov|mp3|flac|wav|m4a|pdf|docx?|xlsx?|pptx?|apk|dmg|deb|rpm|bin|safetensors|gguf|onnx|png|jpe?g|webp|gif)(\?|#|$)/i;
+      /\.(zip|rar|7z|tar|gz|bz2|xz|iso|img|exe|msi|msix|mp4|mkv|webm|avi|mov|mp3|flac|wav|m4a|pdf|docx?|xlsx?|pptx?|apk|dmg|deb|rpm|bin|safetensors|gguf|onnx|torrent|png|jpe?g|webp|gif)(\?|#|$)/i;
     const FRAGMENT_FILE_RE =
-      /#[^#]*\.(zip|rar|7z|tar|gz|iso|exe|msi|mp4|mkv|webm|mp3|pdf|bin|apk)$/i;
+      /#[^#]*\.(zip|rar|7z|tar|gz|iso|exe|msi|mp4|mkv|webm|mp3|pdf|bin|apk|torrent)$/i;
     const KNOWN_HOSTER_RE =
       /^https?:\/\/([^/]*\.)?(pixeldrain\.com\/u\/|gofile\.io\/d\/|mediafire\.com\/(file|download)\/|drive\.google\.com\/file\/d\/|dropbox\.com\/s\/|huggingface\.co\/.+\/blob\/|archive\.org\/details\/|sourceforge\.net\/projects\/.+\/files\/|github\.com\/.+\/releases\/download\/)/i;
 
     const addUrl = (raw) => {
-      if (!raw || !/^https?:\/\//i.test(raw)) return;
+      if (!raw || !/^(https?:\/\/|magnet:\?)/i.test(raw)) return;
       if (seen.has(raw)) return;
       seen.add(raw);
       out.push({ url: raw, referer: location.href });
@@ -569,6 +587,7 @@
     anchors.forEach((a) => {
       const href = a.href;
       if (
+        /^magnet:\?/i.test(href) ||
         FILE_EXT_RE.test(href) ||
         FRAGMENT_FILE_RE.test(href) ||
         KNOWN_HOSTER_RE.test(href) ||
@@ -614,6 +633,12 @@
       render();
       syncFromBackground();
     }
+  }
+
+  if (ext.storage && ext.storage.onChanged) {
+    ext.storage.onChanged.addListener(() => {
+      syncFromBackground();
+    });
   }
 
   window.addEventListener("yt-navigate-finish", handleUrlChange);

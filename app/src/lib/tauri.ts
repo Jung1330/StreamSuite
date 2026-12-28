@@ -40,6 +40,7 @@ export const api = {
   openFile: (path: string) => invoke<void>("open_file", { path }),
   openFolder: (path: string) => invoke<void>("open_folder", { path }),
   pickDirectory: () => invoke<string | null>("pick_directory"),
+  pickTorrentFile: () => invoke<string | null>("pick_torrent_file"),
   computeFileHash: (path: string) => invoke<string>("compute_file_hash", { path }),
   cancelShutdown: () => invoke<void>("cancel_shutdown"),
   takePendingPrompts: () =>

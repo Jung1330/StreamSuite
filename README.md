@@ -11,6 +11,8 @@ Windows 10/11 için çoklu bağlantılı (parçalı), açık kaynaklı, modern i
 ## Özellikler / Features
 
 - **Çoklu Bağlantılı Parçalı İndirme (Multi-Part Engine):** `HEAD` / `Range: bytes=0-0` kontrolü ile dosyayı 1–16 (varsayılan 8) parçaya bölerek `tokio` task'larıyla paralel indirir; `Accept-Ranges` yoksa tek bağlantıya otomatik geçer.
+- **Magnet & Torrent Desteği (`aria2c`):** `magnet:?` bağlantıları ve `.torrent` dosyaları (yerel dosya seçici, sürükle-bırak, pano algılama ve tarayıcı uzantısı) tam desteklenir; ilk kullanımda resmi taşınabilir `aria2c.exe` otomatik indirilir.
+- **Kompakt İndirme Penceresi:** Tarayıcıdan indirme geldiğinde ana pencereyi açmadan ekran ortasında ayrı, kompakt Monochrome Editorial pencere açılır (kayıt konumu seçici, bağlantı tablosu, anlık hız limiti ve tamamlanma seçenekleri).
 - **fuckingfast.co Desteği:** Cloudflare korumalı dosya sayfaları, arka planda çalışan gizli WebView2 penceresiyle doğrudan CDN bağlantısına çevrilir. Toplu indirmede linkler sırayla işlenir; başarısız olanlar tekrar denemek için listede kalır.
 - **Anlık Onay Penceresi (Download File Info Popup):** Tarayıcıdan yakalanan indirmelerde (MediaFire, Workupload, Gofile, doğrudan linkler vb.) pencere öne çıkar; dosya boyutu, kayıt klasörü, parça sayısı ve **İndirmeyi Başlat / Sonra İndir / İptal** seçeneklerini sunar.
 - **Kırık Link Yenileme (Refresh Download Address):** Süresi dolan geçici indirme bağlantılarında (MediaFire, Workupload vb.) **🔗 Linki Yenile** butonuna basın — orijinal sayfa tarayıcıda açılır, **İndir**'e bastığınızda yeni link + çerezler otomatik senkronize edilir ve indirme **kaldığı byte'tan** devam eder!
@@ -27,7 +29,7 @@ Windows 10/11 için çoklu bağlantılı (parçalı), açık kaynaklı, modern i
 
 ### 1. Masaüstü Uygulaması (Windows 10/11)
 [Releases](https://github.com/Jung1330/StreamSuite/releases) sayfasından birini indirin:
-- **Kurulum Sihirbazı:** `StreamDownloader_1.0.1_x64-setup.exe` veya `.msi`
+- **Kurulum Sihirbazı:** `StreamDownloader_1.1.0_x64-setup.exe` veya `.msi`
 - **Taşınabilir (Portable):** `StreamDownloader.exe` (kurulum gerektirmez)
 
 > `yt-dlp.exe` ve `ffmpeg.exe` ilk video indirmesinde otomatik olarak `%APPDATA%\StreamDownloader\bin\` içine indirilir — manuel kurulum gerekmez.

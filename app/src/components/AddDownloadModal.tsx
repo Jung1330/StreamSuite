@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { X, Search, ChevronDown, ChevronUp, Layers, CheckCircle2, Info } from "lucide-react";
+import { X, Search, ChevronDown, ChevronUp, Layers, CheckCircle2, Info, FileUp } from "lucide-react";
 import type { AddDownloadRequest, ProbeResult } from "../types/download";
 import { api } from "../lib/tauri";
 import { formatBytes } from "../lib/format";
@@ -57,6 +57,20 @@ export const AddDownloadModal: React.FC<AddDownloadModalProps> = ({
     }
   };
 
+  const handlePickTorrent = async () => {
+    try {
+      const picked = await api.pickTorrentFile();
+      if (!picked) return;
+      setUrl(picked);
+      setError(null);
+      const res = await api.probeUrl(picked);
+      setProbe(res);
+      setFilename(res.filename);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!url.trim()) return;
@@ -111,19 +125,28 @@ export const AddDownloadModal: React.FC<AddDownloadModalProps> = ({
             </label>
             <div className="flex gap-2">
               <input
-                type="url"
+                type="text"
                 required
                 autoFocus
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
-                placeholder={t("urlPlaceholder")}
+                placeholder="https://... · magnet:?xt=... · .torrent"
                 className="flex-1 px-3 py-2 rounded-md bg-[#0a0a0a] border border-[#262626] text-xs text-white placeholder:text-neutral-600 focus:outline-none focus:border-white"
               />
               <button
                 type="button"
+                onClick={handlePickTorrent}
+                title={lang === "en" ? "Open .torrent file" : ".torrent dosyası seç"}
+                className="px-2.5 py-2 rounded-md bg-[#161616] hover:bg-white hover:text-black border border-[#2c2c2c] text-xs font-mono font-semibold text-white flex items-center gap-1 transition cursor-pointer shrink-0"
+              >
+                <FileUp className="w-3.5 h-3.5" />
+                .torrent
+              </button>
+              <button
+                type="button"
                 onClick={handleProbe}
                 disabled={probing || !url.trim()}
-                className="px-3 py-2 rounded-md bg-[#161616] hover:bg-white hover:text-black border border-[#2c2c2c] disabled:opacity-40 text-xs font-medium text-white flex items-center gap-1.5 transition cursor-pointer"
+                className="px-3 py-2 rounded-md bg-[#161616] hover:bg-white hover:text-black border border-[#2c2c2c] disabled:opacity-40 text-xs font-medium text-white flex items-center gap-1.5 transition cursor-pointer shrink-0"
               >
                 <Search className="w-3.5 h-3.5" />
                 {probing ? t("probing") : t("probeBtn")}

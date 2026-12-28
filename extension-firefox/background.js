@@ -22,7 +22,7 @@ const MONITORED_EXTENSIONS = new Set([
   "mp4", "mkv", "webm", "avi", "mov", "flv", "m4v", "m3u8",
   "mp3", "flac", "wav", "aac", "ogg", "m4a",
   "pdf", "apk", "dmg", "deb", "rpm", "bin", "img", "cab", "nsp", "xci",
-  "safetensors", "gguf", "onnx", "pt", "ckpt",
+  "safetensors", "gguf", "onnx", "pt", "ckpt", "torrent",
 ]);
 
 // Small text/web exports that should not be hijacked when size is unknown & threshold > 0
@@ -135,12 +135,13 @@ function getExtension(urlOrFilename) {
 
 function showNotification(message) {
   try {
-    ext.notifications.create({
+    const p = ext.notifications.create({
       type: "basic",
       iconUrl: "icons/icon128.png",
       title: "StreamDownloader",
       message,
     });
+    if (p && typeof p.catch === "function") p.catch(() => {});
   } catch {}
 }
 
@@ -487,7 +488,7 @@ ext.contextMenus.onClicked.addListener(async (info, tab) => {
 
   if (info.menuItemId !== "sd-download") return;
   const targetUrl = info.linkUrl || info.srcUrl;
-  if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) return;
+  if (!targetUrl || !/^(https?:\/\/|magnet:\?)/i.test(targetUrl)) return;
 
   const ready = await ensureAppRunning({ allowProtocolFallback: true });
   if (!ready) {
@@ -929,10 +930,13 @@ ext.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return null;
   };
 
+  const safeHandle = () =>
+    handle().catch((err) => ({ ok: false, error: String(err) }));
+
   if (typeof browser !== "undefined") {
-    return handle();
+    return safeHandle();
   }
-  handle().then(sendResponse);
+  safeHandle().then(sendResponse);
   return true;
 });
 

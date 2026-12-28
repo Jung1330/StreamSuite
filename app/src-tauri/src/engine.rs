@@ -8,6 +8,7 @@ use crate::models::{
 use crate::resolver;
 use crate::storage::Storage;
 use crate::system;
+use crate::torrent;
 use crate::ytdlp;
 use chrono::Utc;
 use futures_util::StreamExt;
@@ -237,6 +238,18 @@ impl DownloadManager {
         url: &str,
         custom: &CustomHeaders,
     ) -> Result<ProbeResult, String> {
+        if torrent::is_torrent_source(url) {
+            let fname = sanitize_filename(&torrent::extract_torrent_display_name(url));
+            let cat = categorize_filename(&fname);
+            return Ok(ProbeResult {
+                url: url.trim().to_string(),
+                filename: fname,
+                total_size: 0,
+                accept_ranges: true,
+                content_type: Some("application/x-bittorrent".to_string()),
+                category: cat,
+            });
+        }
         let headers = Self::build_headers(custom);
 
         let mut total_size: u64 = 0;
@@ -406,11 +419,42 @@ impl DownloadManager {
         req: AddDownloadRequest,
     ) -> Result<DownloadPromptPayload, String> {
         let url_trimmed = req.url.trim().to_string();
-        if !url_trimmed.starts_with("http://") && !url_trimmed.starts_with("https://") {
-            return Err("Only http:// and https:// URLs are supported".to_string());
+        let is_torrent = torrent::is_torrent_source(&url_trimmed);
+        if !is_torrent
+            && !url_trimmed.starts_with("http://")
+            && !url_trimmed.starts_with("https://")
+        {
+            return Err("Only http://, https://, magnet:, and .torrent sources are supported".to_string());
         }
 
         let settings = self.settings.read().await.clone();
+
+        if is_torrent {
+            let raw_name = req
+                .filename
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| torrent::extract_torrent_display_name(&url_trimmed));
+            let filename = sanitize_filename(&raw_name);
+            let category = categorize_filename(&filename);
+            let payload = DownloadPromptPayload {
+                url: url_trimmed,
+                filename,
+                total_size: 0,
+                accept_ranges: true,
+                category,
+                save_dir: settings.download_dir.clone(),
+                cookie: None,
+                referer: req.referer,
+                user_agent: None,
+                formats: Vec::new(),
+                format_id: None,
+                is_audio_only: false,
+            };
+            self.dispatch_prompt(&payload).await;
+            return Ok(payload);
+        }
 
         // If a specific format_id was already chosen (e.g. from the floating video menu),
         // pop up the confirmation dialog immediately without waiting for yt-dlp -J!
@@ -483,7 +527,22 @@ impl DownloadManager {
         let is_ytdlp = req.format_id.is_some();
         let is_audio_only = req.is_audio_only.unwrap_or(false);
 
-        let probe = if is_ytdlp {
+        let probe = if is_torrent {
+            let fname = req
+                .filename
+                .clone()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| torrent::extract_torrent_display_name(&url_trimmed));
+            let cat = categorize_filename(&fname);
+            ProbeResult {
+                url: url_trimmed.clone(),
+                filename: fname,
+                total_size: 0,
+                accept_ranges: true,
+                content_type: Some("application/x-bittorrent".to_string()),
+                category: cat,
+            }
+        } else if is_ytdlp {
             let fname = req
                 .filename
                 .clone()
@@ -557,12 +616,16 @@ impl DownloadManager {
         mut req: AddDownloadRequest,
     ) -> Result<DownloadItem, String> {
         let mut url_trimmed = req.url.trim().to_string();
-        if !url_trimmed.starts_with("http://") && !url_trimmed.starts_with("https://") {
-            return Err("Only http:// and https:// URLs are supported".to_string());
+        let is_torrent = torrent::is_torrent_source(&url_trimmed);
+        if !is_torrent
+            && !url_trimmed.starts_with("http://")
+            && !url_trimmed.starts_with("https://")
+        {
+            return Err("Only http://, https://, magnet:, and .torrent sources are supported".to_string());
         }
 
-        // Resolve well-known public hosters (Pixeldrain, Gofile, MediaFire, Dropbox, Google Drive, GitHub blob)
-        if req.format_id.is_none() {
+        // Resolve well-known public hosters (skip for magnet / .torrent and yt-dlp)
+        if !is_torrent && req.format_id.is_none() {
             let fuckingfast_id = resolver::fuckingfast_file_id(&url_trimmed);
             let resolved = if fuckingfast_id.is_some() {
                 // Cloudflare + HTMX flow: needs a real browser engine (hidden WebView2).
@@ -609,7 +672,22 @@ impl DownloadManager {
         let is_ytdlp = req.format_id.is_some();
         let is_audio_only = req.is_audio_only.unwrap_or(false);
 
-        let probe = if is_ytdlp {
+        let probe = if is_torrent {
+            let fname = req
+                .filename
+                .clone()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| torrent::extract_torrent_display_name(&url_trimmed));
+            let cat = categorize_filename(&fname);
+            ProbeResult {
+                url: url_trimmed.clone(),
+                filename: fname,
+                total_size: 0,
+                accept_ranges: true,
+                content_type: Some("application/x-bittorrent".to_string()),
+                category: cat,
+            }
+        } else if is_ytdlp {
             let fname = req
                 .filename
                 .clone()
@@ -885,6 +963,136 @@ impl DownloadManager {
         cancel: CancellationToken,
         per_limiter: Arc<SpeedLimiter>,
     ) {
+        // BitTorrent / Magnet download branch (powered by portable aria2c.exe)
+        if torrent::is_torrent_source(&item.url) {
+            let save_path = PathBuf::from(&item.save_path);
+            let save_dir = save_path
+                .parent()
+                .map(|p| p.to_path_buf())
+                .unwrap_or_else(|| PathBuf::from(&item.save_path));
+            let _ = std::fs::create_dir_all(&save_dir);
+
+            let (prog_tx, mut prog_rx) =
+                tokio::sync::mpsc::unbounded_channel::<(u64, u64, u64, Option<u64>)>();
+            let mgr_prog = Arc::clone(&self);
+            let id_prog = id.clone();
+
+            let prog_task = tokio::spawn(async move {
+                while let Some((dl, total, speed, eta)) = prog_rx.recv().await {
+                    let seg = SegmentState {
+                        index: 0,
+                        start: 0,
+                        end: total.saturating_sub(1),
+                        downloaded: dl,
+                        completed: false,
+                    };
+                    {
+                        let mut list = mgr_prog.downloads.write().await;
+                        if let Some(d) = list.iter_mut().find(|d| d.id == id_prog) {
+                            d.downloaded_size = dl;
+                            if total > 0 {
+                                d.total_size = total;
+                            }
+                            d.speed_bps = speed;
+                            d.eta_seconds = eta;
+                            d.segments = vec![seg.clone()];
+                        }
+                    }
+                    let evt = DownloadProgressEvent {
+                        id: id_prog.clone(),
+                        status: DownloadStatus::Downloading,
+                        downloaded_size: dl,
+                        total_size: total,
+                        speed_bps: speed,
+                        eta_seconds: eta,
+                        segments: vec![seg],
+                        error_message: None,
+                    };
+                    mgr_prog.emit_event("download-progress", &evt).await;
+                }
+            });
+
+            let settings = self.settings.read().await.clone();
+            let effective_limit = if item.speed_limit_bps > 0 {
+                item.speed_limit_bps
+            } else {
+                settings.global_speed_limit_bps
+            };
+
+            let res = torrent::run_torrent_download(
+                &item.url,
+                &save_dir,
+                effective_limit,
+                &settings.proxy_url,
+                cancel.clone(),
+                move |dl, total, speed, eta| {
+                    let _ = prog_tx.send((dl, total, speed, eta));
+                },
+            )
+            .await;
+
+            let _ = prog_task.await;
+            self.active_tasks.write().await.remove(&id);
+
+            match res {
+                Ok(_) if cancel.is_cancelled() => {
+                    let updated = {
+                        let mut list = self.downloads.write().await;
+                        let mut out = None;
+                        if let Some(d) = list.iter_mut().find(|d| d.id == id) {
+                            d.status = DownloadStatus::Paused;
+                            d.speed_bps = 0;
+                            d.eta_seconds = None;
+                            out = Some(d.clone());
+                        }
+                        let _ = self.storage.save_downloads(&list);
+                        out
+                    };
+                    if let Some(d) = updated {
+                        self.emit_event("download-updated", &d).await;
+                    }
+                }
+                Ok(completed_path) => {
+                    let resolved_path = completed_path.unwrap_or_else(|| save_dir.to_string_lossy().to_string());
+                    let updated = {
+                        let mut list = self.downloads.write().await;
+                        let mut out = None;
+                        if let Some(d) = list.iter_mut().find(|d| d.id == id) {
+                            let final_size = std::fs::metadata(&resolved_path)
+                                .map(|m| m.len())
+                                .unwrap_or(d.total_size.max(d.downloaded_size));
+                            d.save_path = resolved_path.clone();
+                            d.total_size = final_size;
+                            d.downloaded_size = final_size;
+                            d.speed_bps = 0;
+                            d.eta_seconds = Some(0);
+                            d.status = DownloadStatus::Completed;
+                            d.completed_at = Some(Utc::now());
+                            d.segments = vec![SegmentState {
+                                index: 0,
+                                start: 0,
+                                end: final_size.saturating_sub(1),
+                                downloaded: final_size,
+                                completed: true,
+                            }];
+                            out = Some(d.clone());
+                        }
+                        let _ = self.storage.save_downloads(&list);
+                        out
+                    };
+                    if let Some(d) = updated {
+                        self.emit_event("download-updated", &d).await;
+                    }
+                    self.process_queue(true).await;
+                }
+                Err(err) => {
+                    self.finish_with_error(&id, err).await;
+                    self.process_queue(false).await;
+                }
+            }
+            return;
+        }
+
         // yt-dlp + ffmpeg muxed download branch (e.g. YouTube 4K/1080p/720p/MP3)
         if let Some(ref fmt_id) = item.format_id {
             let save_path = PathBuf::from(&item.save_path);

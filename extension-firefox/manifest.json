@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "name": "StreamDownloader Integration",
   "short_name": "StreamDownloader",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Capture browser downloads, grab page links, and download open media streams directly into StreamDownloader.",
   "permissions": [
     "downloads",

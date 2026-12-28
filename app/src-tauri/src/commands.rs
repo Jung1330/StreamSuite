@@ -234,3 +234,16 @@ pub async fn pick_directory() -> Result<Option<String>, String> {
     .map_err(|e| e.to_string())?;
     Ok(picked)
 }
+
+#[tauri::command]
+pub async fn pick_torrent_file() -> Result<Option<String>, String> {
+    let picked = tokio::task::spawn_blocking(|| {
+        rfd::FileDialog::new()
+            .add_filter("Torrent Files", &["torrent"])
+            .pick_file()
+            .map(|p| p.to_string_lossy().to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(picked)
+}

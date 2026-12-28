@@ -299,7 +299,12 @@ export const App: React.FC = () => {
     const urls = dropped
       .split(/\r?\n/)
       .map((s) => s.trim())
-      .filter((s) => s.startsWith("http://") || s.startsWith("https://"));
+      .filter(
+        (s) =>
+          s.startsWith("http://") ||
+          s.startsWith("https://") ||
+          s.toLowerCase().startsWith("magnet:?")
+      );
 
     if (urls.length === 1) {
       void api.addDownload({ url: urls[0], auto_start: true });
